@@ -1,0 +1,51 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  v2406                                 |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       volVectorField;
+    object      U;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+dimensions      [0 1 -1 0 0 0 0];
+
+// Simple shear U = (y, 0, 0) at the cell centres, row by row (y = 1/8, 3/8, 5/8, 7/8).
+internalField   nonuniform List<vector>
+16
+(
+(0.125 0 0) (0.125 0 0) (0.125 0 0) (0.125 0 0)
+(0.375 0 0) (0.375 0 0) (0.375 0 0) (0.375 0 0)
+(0.625 0 0) (0.625 0 0) (0.625 0 0) (0.625 0 0)
+(0.875 0 0) (0.875 0 0) (0.875 0 0) (0.875 0 0)
+)
+;
+
+boundaryField
+{
+    bottom
+    {
+        type            noSlip;
+    }
+    top
+    {
+        type            fixedValue;
+        value           uniform (1 0 0);
+    }
+    sides
+    {
+        type            zeroGradient;
+    }
+    frontAndBack
+    {
+        type            empty;
+    }
+}
+
+// ************************************************************************* //
