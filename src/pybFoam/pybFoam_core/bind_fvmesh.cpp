@@ -22,6 +22,9 @@ License
 #include "bind_polymesh.hpp"
 #include <memory>
 #include <nanobind/make_iterator.h>
+#include <stdexcept>
+#include <string>
+
 #include "volFields.H"
 #include "surfaceFields.H"
 #include "dynamicFvMesh.H"
@@ -162,6 +165,10 @@ void bindFvMesh(nanobind::module_ &m)
         .def("points", [](const Foam::fvMesh& self) -> const Foam::pointField& {
             return self.points();
         }, nb::rv_policy::reference_internal)
+        // The polyPatches (localPoints, meshPoints).
+        .def("boundaryMesh", [](const Foam::fvMesh& self) -> const Foam::polyBoundaryMesh& {
+            return self.boundaryMesh();
+        }, nb::rv_policy::reference_internal)
         .def("time", &Foam::fvMesh::time, nb::rv_policy::reference)
         .def("C", &Foam::fvMesh::C, nb::rv_policy::reference)
         .def("V", [](const Foam::fvMesh &self) -> const Foam::Field<Foam::scalar>&
@@ -253,6 +260,25 @@ void bindFvMesh(nanobind::module_ &m)
         // guard the call site with moving() exactly as the solvers do.
         .def("phi", [](const Foam::fvMesh &self) -> const Foam::surfaceScalarField&
              { return self.phi(); }, nb::rv_policy::reference_internal)
+        // movePoints(points): move the mesh to new points, as a motion solver's
+        // update does: the geometry and the mesh motion flux follow. Within one
+        // time index the old-time points and volumes are kept, so moving back to
+        // the points of the start of a time step restores that step's geometry
+        // (re-solving a time step, e.g. an implicitly coupled one). The points
+        // must be as many as mesh.nPoints() and the mesh's topology is unchanged.
+        .def("movePoints", [](Foam::fvMesh &self, const Foam::pointField& points)
+             {
+                 if (points.size() != self.nPoints())
+                 {
+                     throw std::invalid_argument(
+                         "fvMesh.movePoints: got " + std::to_string(points.size())
+                         + " points, the mesh has " + std::to_string(self.nPoints()));
+                 }
+                 self.movePoints(points);
+             },
+             nb::arg("points"),
+             "Move the mesh to points (as many as nPoints()); keeps the old-time geometry "
+             "within one time index")
         ;
 
 

@@ -370,6 +370,8 @@ class fvMesh:
 
     def points(self) -> vectorField: ...
 
+    def boundaryMesh(self) -> polyBoundaryMesh: ...
+
     def time(self) -> Time: ...
 
     def C(self) -> volVectorField: ...
@@ -414,6 +416,11 @@ class fvMesh:
 
     def phi(self) -> surfaceScalarField:
         """Mesh motion flux; only a moving mesh has one."""
+
+    def movePoints(self, points: vectorField) -> None:
+        """
+        Move the mesh to points (as many as nPoints()); keeps the old-time geometry within one time index
+        """
 
 class dynamicFvMesh(fvMesh):
     @staticmethod

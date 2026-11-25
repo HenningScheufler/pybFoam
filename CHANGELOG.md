@@ -21,6 +21,9 @@
 
 * add `polyPatch.localPoints()`, `meshPoints()` and `faceCentres()` as numpy
   copies (OpenFOAM clears these caches when the mesh moves)
+* add `fvMesh.boundaryMesh()` and `fvMesh.movePoints(points)`; within one time
+  index the old-time geometry is kept, so moving back to a time step's start
+  points restores that step's geometry
 
 ## [0.7.1]
 
