@@ -315,6 +315,19 @@ class polyPatch:
 
     def type(self) -> Word: ...
 
+    def localPoints(self) -> NDArray[numpy.float64]:
+        """
+        The patch's points, shape (nPoints, 3), in local point order (the order of meshPoints() and of a point field's patch values)
+        """
+
+    def meshPoints(self) -> NDArray[numpy.signedinteger[typing.Any]]:
+        """
+        The mesh point index of each local point, shape (nPoints,): localPoints() == mesh.points()[meshPoints()]
+        """
+
+    def faceCentres(self) -> NDArray[numpy.float64]:
+        """The patch's face centres, shape (size(), 3)"""
+
 def createMesh(time: Time, autoWrite: bool = False) -> fvMesh:
     """Create a mesh from a Time object"""
 

@@ -17,6 +17,10 @@
   `getOrDefault[T]` address that regex entry itself
 * type stubs: `get[T]` returns `T` and `getOrDefault[T](key, default)` returns
   `T | type(default)` for mypy
+## [0.7.2]
+
+* add `polyPatch.localPoints()`, `meshPoints()` and `faceCentres()` as numpy
+  copies (OpenFOAM clears these caches when the mesh moves)
 
 ## [0.7.1]
 

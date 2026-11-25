@@ -18,6 +18,8 @@ License
 \*---------------------------------------------------------------------------*/
 
 #include "bind_polymesh.hpp"
+#include <nanobind/ndarray.h>
+#include <algorithm>
 #include "polyMesh.H"
 #include "polyBoundaryMesh.H"
 #include "polyPatch.H"
@@ -142,6 +144,23 @@ void createPolyMeshFromCellShapes(
     );
 }
 
+// A numpy copy, shape (n, 3), that owns its data.
+nanobind::ndarray<nanobind::numpy, scalar> vectorsToNumpy(const UList<vector>& values)
+{
+    const size_t n = values.size();
+    auto* buffer = new scalar[3*n];
+    for (size_t i = 0; i < n; ++i)
+    {
+        for (size_t c = 0; c < 3; ++c)
+        {
+            buffer[3*i + c] = values[i][c];
+        }
+    }
+    nanobind::capsule owner(buffer, [](void* p) noexcept { delete[] static_cast<scalar*>(p); });
+    size_t shape[2] = {n, 3};
+    return nanobind::ndarray<nanobind::numpy, scalar>(buffer, 2, shape, owner);
+}
+
 } // namespace Foam
 
 void Foam::bindPolyMesh(nanobind::module_ &m)
@@ -261,5 +280,27 @@ void Foam::bindPolyMesh(nanobind::module_ &m)
         .def("start", [](const Foam::polyPatch& self) { return self.start(); })
         .def("type", [](const Foam::polyPatch& self) -> const Foam::word& {
             return self.type();
-        }, nb::rv_policy::reference);
+        }, nb::rv_policy::reference)
+        // PrimitivePatch geometry, as numpy copies: OpenFOAM caches these on
+        // the patch and clears the cache when the mesh moves, so a view would
+        // dangle after the next movePoints().
+        .def("localPoints", [](const Foam::polyPatch& self) {
+            return Foam::vectorsToNumpy(self.localPoints());
+        },
+        "The patch's points, shape (nPoints, 3), in local point order (the "
+        "order of meshPoints() and of a point field's patch values)")
+        .def("meshPoints", [](const Foam::polyPatch& self) {
+            const Foam::labelList& meshPoints = self.meshPoints();
+            auto* buffer = new Foam::label[meshPoints.size()];
+            std::copy(meshPoints.begin(), meshPoints.end(), buffer);
+            nb::capsule owner(buffer, [](void* p) noexcept { delete[] static_cast<Foam::label*>(p); });
+            size_t shape[1] = {size_t(meshPoints.size())};
+            return nb::ndarray<nb::numpy, Foam::label>(buffer, 1, shape, owner);
+        },
+        "The mesh point index of each local point, shape (nPoints,): "
+        "localPoints() == mesh.points()[meshPoints()]")
+        .def("faceCentres", [](const Foam::polyPatch& self) {
+            return Foam::vectorsToNumpy(self.faceCentres());
+        },
+        "The patch's face centres, shape (size(), 3)");
 }
