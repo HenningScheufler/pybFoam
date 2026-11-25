@@ -24,6 +24,9 @@
 * add `fvMesh.boundaryMesh()` and `fvMesh.movePoints(points)`; within one time
   index the old-time geometry is kept, so moving back to a time step's start
   points restores that step's geometry
+* add `dynamicFvMesh.New(io)`, which builds a region's mesh (moving when
+  `constant/<region>/dynamicMeshDict` selects it), and `dynamicFvMesh.update()`
+* `fileName` converts implicitly from `str` and `Word`
 
 ## [0.7.1]
 

@@ -294,6 +294,22 @@ void bindFvMesh(nanobind::module_ &m)
                 Foam::dynamicFvMesh::New(args, runTime).release()
             );
         })
+        .def_static("New", [](const Foam::IOobject& io)
+            -> std::shared_ptr<Foam::dynamicFvMesh>
+        {
+            return std::shared_ptr<Foam::dynamicFvMesh>(
+                Foam::dynamicFvMesh::New(io).release()
+            );
+        },
+        nb::arg("io"),
+        "The mesh named io.name(), e.g. a region's: IOobject(region, "
+        "time.timeName(), time, IOobject.MUST_READ). A moving mesh when "
+        "constant/<region>/dynamicMeshDict selects one, else a static mesh.")
+        // update(): let the mesh's motion solver (or topology changer) move it
+        // for the current time; True if the mesh changed. Also bound as
+        // updateMesh for existing callers.
+        .def("update", &Foam::dynamicFvMesh::update,
+             "Move (or change) the mesh for the current time; True if it changed")
         .def("updateMesh", &Foam::dynamicFvMesh::update)
         .def("controlledUpdateMesh", &Foam::dynamicFvMesh::controlledUpdate)
         .def("dynamic", &Foam::dynamicFvMesh::dynamic)

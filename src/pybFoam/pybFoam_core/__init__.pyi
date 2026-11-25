@@ -219,12 +219,16 @@ class Time:
     def timeName(self) -> Word: ...
 
 class fileName:
+    @overload
     def __init__(self, arg: str, /) -> None: ...
+
+    @overload
+    def __init__(self, arg: Word, /) -> None: ...
 
     def __str__(self) -> str: ...
 
 class IOobject:
-    def __init__(self, name: Word, instance: fileName, registry: Time, readOpt: IOobject.readOption = IOobject.readOption.NO_READ, writeOpt: IOobject.writeOption = IOobject.writeOption.NO_WRITE) -> None: ...
+    def __init__(self, name: Word | str, instance: fileName | Word | str, registry: Time, readOpt: IOobject.readOption = IOobject.readOption.NO_READ, writeOpt: IOobject.writeOption = IOobject.writeOption.NO_WRITE) -> None: ...
 
     class readOption(enum.Enum):
         NO_READ = 0
@@ -423,8 +427,19 @@ class fvMesh:
         """
 
 class dynamicFvMesh(fvMesh):
+    @overload
     @staticmethod
     def New(arg0: argList, arg1: Time, /) -> dynamicFvMesh: ...
+
+    @overload
+    @staticmethod
+    def New(io: IOobject) -> dynamicFvMesh:
+        """
+        The mesh named io.name(), e.g. a region's: IOobject(region, time.timeName(), time, IOobject.MUST_READ). A moving mesh when constant/<region>/dynamicMeshDict selects one, else a static mesh.
+        """
+
+    def update(self) -> bool:
+        """Move (or change) the mesh for the current time; True if it changed"""
 
     def updateMesh(self) -> bool: ...
 

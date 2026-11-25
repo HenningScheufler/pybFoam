@@ -171,7 +171,11 @@ void Foam::bindPolyMesh(nanobind::module_ &m)
     // fileName binding - simple string wrapper
     nb::class_<Foam::fileName>(m, "fileName")
         .def(nb::init<const std::string&>())
+        .def(nb::init<const Foam::word&>())
         .def("__str__", [](const Foam::fileName& self) { return std::string(self); });
+    // So an IOobject's instance can be given as a str or a Word, e.g. time.timeName().
+    nb::implicitly_convertible<std::string, Foam::fileName>();
+    nb::implicitly_convertible<Foam::word, Foam::fileName>();
 
     // IOobject bindings - bind enums first
     nb::class_<Foam::IOobject> ioobject(m, "IOobject");
