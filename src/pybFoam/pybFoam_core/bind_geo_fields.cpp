@@ -21,9 +21,47 @@ License
 #include "tmp.H"
 #include "bound.H"
 #include "localIOdictionary.H"
+#include "pointFields.H"
+#include "pointMesh.H"
+#include "valuePointPatchField.H"
+
+#include <stdexcept>
+#include <type_traits>
 
 namespace Foam
 {
+
+// The mesh a GeometricField lives on, from the fvMesh the Python API passes:
+// the fvMesh itself for vol and surface fields, its (registered, demand-
+// driven) pointMesh for point fields.
+template<class GeoMesh>
+const typename GeoMesh::Mesh& geoMeshOf(const fvMesh& mesh)
+{
+    if constexpr (std::is_same_v<GeoMesh, pointMesh>)
+    {
+        return pointMesh::New(mesh);
+    }
+    else
+    {
+        return mesh;
+    }
+}
+
+template<class Type, template<class> class PatchField, class GeoMesh>
+label patchIndex(const GeometricField<Type, PatchField, GeoMesh>& gf, const std::string& name)
+{
+    // fvMesh::boundary() and pointMesh::boundary() both index patches as the
+    // polyBoundaryMesh does.
+    const label patchId = gf.mesh().boundary().findPatchID(name);
+    if (patchId == -1)
+    {
+        throw std::invalid_argument
+        (
+            gf.name() + ": no patch '" + name + "'"
+        );
+    }
+    return patchId;
+}
 
 template<class Type, template<class> class PatchField, class GeoMesh>
 Field<Type>& field(GeometricField<Type, PatchField, GeoMesh>& gf, const std::string& name)
@@ -32,16 +70,27 @@ Field<Type>& field(GeometricField<Type, PatchField, GeoMesh>& gf, const std::str
     {
         return gf.primitiveFieldRef();
     }
+    auto& patchField = gf.boundaryFieldRef()[patchIndex(gf, name)];
+    if constexpr (std::is_same_v<GeoMesh, pointMesh>)
+    {
+        // A point patch field only holds values if it is a valuePointPatchField
+        // (fixedValue, calculated, ...); zeroGradient, slip, empty etc. take
+        // theirs from the internal field at the patch's mesh points.
+        auto* values = dynamic_cast<valuePointPatchField<Type>*>(&patchField);
+        if (values == nullptr)
+        {
+            throw std::invalid_argument
+            (
+                gf.name() + ": point patch '" + name + "' is '" + patchField.type()
+              + "', which holds no values; read them from the internal field at "
+                "the patch's meshPoints()"
+            );
+        }
+        return *values;
+    }
     else
     {
-        label patchId = gf.mesh().boundaryMesh().findPatchID(name);
-        if (patchId == -1)
-        {
-            FatalErrorInFunction
-                << "patch not found " << nl
-                << exit(FatalError);
-        }
-        return gf.boundaryFieldRef()[patchId];
+        return patchField;
     }
 }
 
@@ -54,21 +103,163 @@ void field(GeometricField<Type, PatchField, GeoMesh>& gf, const std::string& nam
     }
     else
     {
-        label patchId = gf.mesh().boundaryMesh().findPatchID(name);
-        if (patchId == -1)
-        {
-            FatalErrorInFunction
-                << "patch not found " << nl
-                << exit(FatalError);
-        }
-        gf.boundaryFieldRef()[patchId] = f;
+        gf.boundaryFieldRef()[patchIndex(gf, name)] = f;
     }
 }
 
+// Values for a patch field's forced assignment from anything numpy reads as an
+// array of shape (n,) for scalars or (n, nComponents) otherwise.
+template<class Type>
+Field<Type> arrayToField(nb::handle values, label n, const std::string& what)
+{
+    constexpr bool isScalar = std::is_same_v<Type, scalar>;
+    constexpr size_t nComps = pTraits<Type>::nComponents;
+    nb::object arr = nb::module_::import_("numpy").attr("ascontiguousarray")
+    (
+        values, nb::arg("dtype") = "float64"
+    );
+    auto a = nb::cast<nb::ndarray<const scalar, nb::c_contig, nb::device::cpu>>(arr);
+    const bool shapeOk = isScalar
+        ? (a.ndim() == 1 && a.shape(0) == size_t(n))
+        : (a.ndim() == 2 && a.shape(0) == size_t(n) && a.shape(1) == nComps);
+    if (!shapeOk)
+    {
+        std::string got = "(";
+        for (size_t d = 0; d < a.ndim(); ++d)
+        {
+            got += (d ? ", " : "") + std::to_string(a.shape(d));
+        }
+        got += a.ndim() == 1 ? ",)" : ")";
+        throw std::invalid_argument
+        (
+            what + ": got values of shape " + got + ", need (" + std::to_string(n)
+          + (isScalar ? ",)" : ", " + std::to_string(nComps) + ")")
+        );
+    }
+    Field<Type> f(n);
+    const scalar* data = a.data();
+    for (label i = 0; i < n; ++i)
+    {
+        if constexpr (isScalar)
+        {
+            f[i] = data[i];
+        }
+        else
+        {
+            for (size_t c = 0; c < nComps; ++c)
+            {
+                f[i][c] = data[i*nComps + c];
+            }
+        }
+    }
+    return f;
+}
+
+// Bind PatchField<Type> (fvPatchField, fvsPatchField, pointPatchField) with
+// OpenFOAM's forced assignment, and GF::Boundary (boundaryFieldRef()) to reach it.
 template<class Type, template<class> class PatchField, class GeoMesh>
-auto declare_geofields(nb::module_ &m, std::string className) {
+void declare_patchfields
+(
+    nb::module_& m,
+    nb::class_<GeometricField<Type, PatchField, GeoMesh>>& geofieldClass,
+    const std::string& patchClassName
+)
+{
+    using GF = GeometricField<Type, PatchField, GeoMesh>;
+    using PF = PatchField<Type>;
+
+    nb::class_<PF>(m, patchClassName.c_str(),
+        "One patch's boundary condition of a geometric field, from "
+        "field.boundaryFieldRef()[patch]. `pf == values` is OpenFOAM's forced "
+        "assignment: it sets the patch values whatever the boundary condition, "
+        "fixedValue included, and returns None. (Assigning field[patch] = values "
+        "is OpenFOAM's `=`, which a fixedValue patch ignores.)")
+    .def("__eq__", [](PF& self, const Field<Type>& values)
+    {
+        if (values.size() != self.size())
+        {
+            throw std::invalid_argument
+            (
+                "patch '" + std::string(self.patch().name()) + "': got "
+              + std::to_string(values.size()) + " values, the patch has "
+              + std::to_string(self.size())
+            );
+        }
+        self == values;
+    }, nb::arg("values"),
+    "Forced assignment (OpenFOAM's ==) of one value per patch face (point for "
+    "a point field); returns None. A point patch without values of its own "
+    "(zeroGradient, slip, ...) ignores it, as in OpenFOAM.")
+    .def("__eq__", [](PF& self, const Type& value) { self == value; },
+         nb::arg("value"), "Forced assignment of a uniform value; returns None.")
+    .def("__eq__", [](PF& self, const tmp<Field<Type>>& values)
+    {
+        self == arrayToField<Type>
+        (
+            nb::cast(values(), nb::rv_policy::reference), self.size(),
+            "patch '" + std::string(self.patch().name()) + "'"
+        );
+    }, nb::arg("values"), "Forced assignment from a tmp field; returns None.")
+    .def("__eq__", [](PF& self, nb::handle values)
+    {
+        self == arrayToField<Type>
+        (
+            values, self.size(), "patch '" + std::string(self.patch().name()) + "'"
+        );
+    }, nb::arg("values"),
+    "Forced assignment from an array of shape (n,) or (n, nComponents); "
+    "returns None.")
+    .def("__ne__", [](const PF&, nb::handle) -> bool
+    {
+        throw nb::type_error
+        (
+            "patch fields do not compare: == is OpenFOAM's forced assignment"
+        );
+    })
+    .def("__len__", [](const PF& self) { return self.size(); })
+    .def("size", [](const PF& self) { return self.size(); })
+    .def("name", [](const PF& self) { return std::string(self.patch().name()); })
+    .def("type", [](const PF& self) { return std::string(self.type()); })
+    .def("fixesValue", [](const PF& self) { return self.fixesValue(); })
+    .def("coupled", [](const PF& self) { return self.coupled(); })
+    ;
+
+    nb::class_<typename GF::Boundary>(geofieldClass, "Boundary")
+    .def("__len__", [](const typename GF::Boundary& self) { return self.size(); })
+    .def("__getitem__", [](typename GF::Boundary& self, label patchi) -> PF&
+    {
+        if (patchi < 0 || patchi >= self.size())
+        {
+            throw nb::index_error();
+        }
+        return self[patchi];
+    }, nb::rv_policy::reference_internal)
+    .def("__getitem__", [](typename GF::Boundary& self, const std::string& name) -> PF&
+    {
+        forAll(self, patchi)
+        {
+            if (self[patchi].patch().name() == name)
+            {
+                return self[patchi];
+            }
+        }
+        throw nb::key_error(("no patch '" + name + "'").c_str());
+    }, nb::rv_policy::reference_internal)
+    ;
+
+    geofieldClass.def("boundaryFieldRef",
+        [](GF& self) -> typename GF::Boundary& { return self.boundaryFieldRef(); },
+        nb::rv_policy::reference_internal,
+        "The patch fields, indexed by patch index or name. "
+        "field.boundaryFieldRef()[patch] == values sets one patch's values "
+        "whatever its boundary condition (OpenFOAM's forced assignment).");
+}
+
+template<class Type, template<class> class PatchField, class GeoMesh>
+auto declare_geofields(nb::module_ &m, std::string className, std::string patchClassName) {
     using GF  = Foam::GeometricField<Type,   PatchField, GeoMesh>;
     using GFs = Foam::GeometricField<scalar, PatchField, GeoMesh>;
+    constexpr bool isPoint = std::is_same_v<GeoMesh, pointMesh>;
     std::string tmp_className = "tmp_" + className;
 
     auto tmpGeofieldClass = nb::class_<tmp<GF>>(m, tmp_className.c_str())
@@ -81,15 +272,11 @@ auto declare_geofields(nb::module_ &m, std::string className) {
     .def("__add__", [](const tmp<GF>& self, const tmp<GF>& vf2){ return self + vf2; })
     .def("__sub__", [](const tmp<GF>& self, const GF& vf2){ return self - vf2; })
     .def("__sub__", [](const tmp<GF>& self, const tmp<GF>& vf2){ return self - vf2; })
-    .def("__mul__", [](const tmp<GF>& self, const GFs& vf2){ return self * vf2; })
-    .def("__mul__", [](const tmp<GF>& self, const tmp<GFs>& vf2){ return self * vf2; })
     .def("__mul__",  [](const tmp<GF>& self, const scalar& s){ return self * s; })
     .def("__rmul__", [](const tmp<GF>& self, const scalar& s){ return s * self; })
     // dimensioned operators
     .def("__mul__",     [](const tmp<GF>& self, const dimensioned<scalar>& ds){ return self * ds; })
     .def("__truediv__", [](const tmp<GF>& self, const dimensioned<scalar>& ds){ return self / ds; })
-    .def("__add__",     [](const tmp<GF>& self, const dimensioned<Type>& ds){ return self + ds; })
-    .def("__sub__",     [](const tmp<GF>& self, const dimensioned<Type>& ds){ return self - ds; })
     ;
 
     auto geofieldClass = nb::class_<GF>(m, className.c_str())
@@ -102,7 +289,7 @@ auto declare_geofields(nb::module_ &m, std::string className) {
         GF* geoField = new GF(
             Foam::IOobject(name, mesh.time().timeName(), mesh,
                            Foam::IOobject::MUST_READ, Foam::IOobject::AUTO_WRITE),
-            mesh
+            geoMeshOf<GeoMesh>(mesh)
         );
         mesh.objectRegistry::store(geoField);
         return geoField;
@@ -121,7 +308,7 @@ auto declare_geofields(nb::module_ &m, std::string className) {
             Foam::IOobject(name, mesh.time().timeName(), mesh,
                            Foam::IOobject::MUST_READ, Foam::IOobject::NO_WRITE,
                            false /*registerObject*/),
-            mesh
+            geoMeshOf<GeoMesh>(mesh)
         );
     },
     nb::rv_policy::take_ownership,
@@ -159,7 +346,7 @@ auto declare_geofields(nb::module_ &m, std::string className) {
                           Foam::IOobject::READ_IF_PRESENT, Foam::IOobject::AUTO_WRITE);
         if (io.typeHeaderOk<GF>(true))
         {
-            return new GF(io, mesh);
+            return new GF(io, geoMeshOf<GeoMesh>(mesh));
         }
         nb::object result = dflt();
         GF* field = nullptr;
@@ -194,7 +381,7 @@ auto declare_geofields(nb::module_ &m, std::string className) {
                            false /*registerObject*/),
             GF::typeName
         );
-        return Foam::Field<Type>("internalField", fieldDict, GeoMesh::size(mesh));
+        return Foam::Field<Type>("internalField", fieldDict, GeoMesh::size(geoMeshOf<GeoMesh>(mesh)));
     },
     nb::arg("mesh"), nb::arg("name"))
     .def_static("from_registry", [](const fvMesh& mesh, std::string name)
@@ -221,23 +408,43 @@ auto declare_geofields(nb::module_ &m, std::string className) {
     .def("__add__", [](const GF& self, const tmp<GF>& vf2){ return self + vf2; })
     .def("__sub__", [](const GF& self, const GF& vf2){ return self - vf2; })
     .def("__sub__", [](const GF& self, const tmp<GF>& vf2){ return self - vf2; })
-    .def("__mul__", [](const GF& self, const GFs& vf2){ return self * vf2; })
-    .def("__mul__", [](const GF& self, const tmp<GFs>& vf2){ return self * vf2; })
-    .def("__truediv__", [](const GF& self, const GFs& vf2){ return self / vf2; })
-    .def("__truediv__", [](const GF& self, const tmp<GFs>& vf2){ return self / vf2; })
     .def("__mul__",     [](const GF& self, const scalar& s){ return self * s; })
     .def("__rmul__",    [](const GF& self, const scalar& s){ return s * self; })
     .def("__truediv__", [](const GF& self, const scalar& s){ return self / s; })
     .def("__mul__",     [](const GF& self, const dimensioned<scalar>& ds){ return self * ds; })
     .def("__truediv__", [](const GF& self, const dimensioned<scalar>& ds){ return self / ds; })
-    .def("__add__",     [](const GF& self, const dimensioned<Type>& ds){ return self + ds; })
-    .def("__sub__",     [](const GF& self, const dimensioned<Type>& ds){ return self - ds; })
     .def("__neg__", [](const GF& self){ return -self; })
-    .def("select", &GF::select)
     .def("assign", [](GF& self, const GF& vf2)     { self = vf2; })
     .def("assign", [](GF& self, const tmp<GF>& vf2){ self = vf2; })
-    .def("relax", [](GF& self){ self.relax(); })
-    .def("relax", [](GF& self, Foam::scalar relaxFactor){ self.relax(relaxFactor); })
+    // f == other: OpenFOAM's forced assignment (operator==). It sets the cells
+    // and every boundary patch, fixed-value ones too, where assign() is
+    // OpenFOAM's `=`, which a fixedValue patch ignores. Like OpenFOAM it
+    // assigns and returns None; old-time values are not touched. Restores a
+    // field saved by copying it, e.g. volVectorField(U) at the start of a time
+    // step that is solved again. is_operator: any other right-hand side gives
+    // NotImplemented, so `f == None` or `f in fields` fall back to identity.
+    .def("__eq__", [](GF& self, const GF& other){ self == tmp<GF>(other); },
+         nb::is_operator(), nb::arg("other"),
+         "Forced assignment (OpenFOAM's ==) of the cells and every patch, "
+         "fixedValue ones included; returns None.")
+    .def("__eq__", [](GF& self, const tmp<GF>& other){ self == other; },
+         nb::is_operator(), nb::arg("other"),
+         "Forced assignment (OpenFOAM's ==) of the cells and every patch, "
+         "fixedValue ones included; returns None.")
+    .def("__eq__", [](GF& self, const dimensioned<Type>& value){ self == value; },
+         nb::is_operator(), nb::arg("value"),
+         "Forced assignment (OpenFOAM's ==) of a uniform value to the cells and "
+         "every patch; returns None.")
+    // Python's default != calls __eq__ and negates it, which would assign.
+    .def("__ne__", [](const GF&, const GF&) -> bool
+         { throw nb::type_error("fields do not compare: == is OpenFOAM's forced assignment"); },
+         nb::is_operator())
+    .def("__ne__", [](const GF&, const tmp<GF>&) -> bool
+         { throw nb::type_error("fields do not compare: == is OpenFOAM's forced assignment"); },
+         nb::is_operator())
+    .def("__ne__", [](const GF&, const dimensioned<Type>&) -> bool
+         { throw nb::type_error("fields do not compare: == is OpenFOAM's forced assignment"); },
+         nb::is_operator())
     // storePrevIter(): snapshot the current field as the previous-iteration
     // value that relax() blends against. SIMPLE field under-relaxation needs
     // this called before the field is updated (native solvers do it in
@@ -274,9 +481,10 @@ auto declare_geofields(nb::module_ &m, std::string className) {
             {
                 types[i] = patchFieldTypes[i];
             }
+            // thisDb(): a pointMesh is not itself a registry.
             return GF
             (
-                IOobject(name, mesh.time().timeName(), mesh),
+                IOobject(name, mesh.thisDb().time().timeName(), mesh.thisDb()),
                 mesh,
                 value,
                 types
@@ -303,6 +511,39 @@ auto declare_geofields(nb::module_ &m, std::string className) {
          nb::arg("index"))
     ;
 
+    // OpenFOAM's pointPatchField operators make field-field products and
+    // field-dimensioned sums ambiguous or missing for scalar point fields, so
+    // those are bound for every other field type only.
+    if constexpr (!(isPoint && std::is_same_v<Type, scalar>))
+    {
+        tmpGeofieldClass
+        .def("__mul__", [](const tmp<GF>& self, const GFs& vf2){ return self * vf2; })
+        .def("__mul__", [](const tmp<GF>& self, const tmp<GFs>& vf2){ return self * vf2; })
+        .def("__add__", [](const tmp<GF>& self, const dimensioned<Type>& ds){ return self + ds; })
+        .def("__sub__", [](const tmp<GF>& self, const dimensioned<Type>& ds){ return self - ds; })
+        ;
+        geofieldClass
+        .def("__mul__", [](const GF& self, const GFs& vf2){ return self * vf2; })
+        .def("__mul__", [](const GF& self, const tmp<GFs>& vf2){ return self * vf2; })
+        .def("__truediv__", [](const GF& self, const GFs& vf2){ return self / vf2; })
+        .def("__truediv__", [](const GF& self, const tmp<GFs>& vf2){ return self / vf2; })
+        .def("__add__", [](const GF& self, const dimensioned<Type>& ds){ return self + ds; })
+        .def("__sub__", [](const GF& self, const dimensioned<Type>& ds){ return self - ds; })
+        ;
+    }
+
+    if constexpr (!isPoint)
+    {
+        // These read the solution controls off the fvMesh (mesh().data()).
+        geofieldClass
+        .def("select", &GF::select)
+        .def("relax", [](GF& self){ self.relax(); })
+        .def("relax", [](GF& self, Foam::scalar relaxFactor){ self.relax(relaxFactor); })
+        ;
+    }
+
+    declare_patchfields<Type, PatchField, GeoMesh>(m, geofieldClass, patchClassName);
+
     m.def("write", [](const GF& geofield){ geofield.write(); });
 
     return std::make_tuple(geofieldClass, tmpGeofieldClass);
@@ -321,10 +562,10 @@ auto declare_geofields(nb::module_ &m, std::string className) {
 
 void Foam::bindGeoFields(nb::module_& m)
 {
-    auto [vsf, tmp_vsf] = declare_geofields<scalar,fvPatchField, volMesh>(m, std::string("volScalarField"));
-    auto [vvf, tmp_vvf] = declare_geofields<vector,fvPatchField, volMesh>(m, std::string("volVectorField"));
-    auto [vtf, tmp_vtf] = declare_geofields<tensor,fvPatchField, volMesh>(m, std::string("volTensorField"));
-    auto [vstf, tmp_vstf] = declare_geofields<symmTensor,fvPatchField, volMesh>(m, std::string("volSymmTensorField"));
+    auto [vsf, tmp_vsf] = declare_geofields<scalar,fvPatchField, volMesh>(m, std::string("volScalarField"), std::string("fvPatchScalarField"));
+    auto [vvf, tmp_vvf] = declare_geofields<vector,fvPatchField, volMesh>(m, std::string("volVectorField"), std::string("fvPatchVectorField"));
+    auto [vtf, tmp_vtf] = declare_geofields<tensor,fvPatchField, volMesh>(m, std::string("volTensorField"), std::string("fvPatchTensorField"));
+    auto [vstf, tmp_vstf] = declare_geofields<symmTensor,fvPatchField, volMesh>(m, std::string("volSymmTensorField"), std::string("fvPatchSymmTensorField"));
 
     // Extra tmp_volScalarField operators (Boussinesq buoyancy needs these).
     tmp_vsf
@@ -362,7 +603,7 @@ void Foam::bindGeoFields(nb::module_& m)
         .def("__rtruediv__", [](const volScalarField& self, const scalar& s){ return s / self; })
         ;
 
-    auto [ssf, tmp_ssf] = declare_geofields<scalar,fvsPatchField, surfaceMesh>(m, std::string("surfaceScalarField"));
+    auto [ssf, tmp_ssf] = declare_geofields<scalar,fvsPatchField, surfaceMesh>(m, std::string("surfaceScalarField"), std::string("fvsPatchScalarField"));
 
     tmp_ssf
         .def("__truediv__", [](const tmp<surfaceScalarField>& self, const surfaceScalarField& rhs){ return self / rhs; })
@@ -370,7 +611,7 @@ void Foam::bindGeoFields(nb::module_& m)
         .def("__truediv__", [](const tmp<surfaceScalarField>& self, const scalar& rhs){ return self / rhs; })
         ;
 
-    auto [svf, tmp_svf] = declare_geofields<vector,fvsPatchField, surfaceMesh>(m, std::string("surfaceVectorField"));
+    auto [svf, tmp_svf] = declare_geofields<vector,fvsPatchField, surfaceMesh>(m, std::string("surfaceVectorField"), std::string("fvsPatchVectorField"));
 
     // Face-normal inner product — `mesh.Sf() & Uf`, the absolute flux interFoam
     // rebuilds from the mapped face velocity after a mesh move.
@@ -378,8 +619,31 @@ void Foam::bindGeoFields(nb::module_& m)
         .def("__and__", [](const surfaceVectorField& self, const surfaceVectorField& other){ return self & other; })
         .def("__and__", [](const surfaceVectorField& self, const tmp<surfaceVectorField>& other){ return self & other; })
         ;
-    auto [stf, tmp_stf] = declare_geofields<tensor,fvsPatchField, surfaceMesh>(m, std::string("surfaceTensorField"));
-    auto [sstf, tmp_sstf] = declare_geofields<symmTensor,fvsPatchField, surfaceMesh>(m, std::string("surfaceSymmTensorField"));
+    auto [stf, tmp_stf] = declare_geofields<tensor,fvsPatchField, surfaceMesh>(m, std::string("surfaceTensorField"), std::string("fvsPatchTensorField"));
+    auto [sstf, tmp_sstf] = declare_geofields<symmTensor,fvsPatchField, surfaceMesh>(m, std::string("surfaceSymmTensorField"), std::string("fvsPatchSymmTensorField"));
+
+    // Point fields live on the fvMesh's pointMesh (registered on the mesh and
+    // built on first use), e.g. a motion solver's pointDisplacement.
+    nb::class_<pointMesh>(m, "pointMesh")
+        .def_static("New", [](const fvMesh& mesh) -> const pointMesh&
+        {
+            return pointMesh::New(mesh);
+        }, nb::arg("mesh"), nb::rv_policy::reference, nb::keep_alive<0, 1>(),
+        "The mesh's pointMesh, built and registered on first use")
+        .def("size", [](const pointMesh& self) { return self.size(); },
+             "Number of points")
+        .def("__call__", [](const pointMesh& self) -> const polyMesh& { return self(); },
+             nb::rv_policy::reference_internal, "The underlying polyMesh")
+        ;
+    auto [psf, tmp_psf] = declare_geofields<scalar, pointPatchField, pointMesh>
+    (
+        m, std::string("pointScalarField"), std::string("pointPatchScalarField")
+    );
+    auto [pvf, tmp_pvf] = declare_geofields<vector, pointPatchField, pointMesh>
+    (
+        m, std::string("pointVectorField"), std::string("pointPatchVectorField")
+    );
+    (void)psf; (void)tmp_psf; (void)pvf; (void)tmp_pvf;
 
     // suppress unused warnings for handles we don't extend further
     (void)vvf; (void)tmp_vvf; (void)vtf; (void)tmp_vtf;

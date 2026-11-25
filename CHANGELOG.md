@@ -27,6 +27,17 @@
 * add `dynamicFvMesh.New(io)`, which builds a region's mesh (moving when
   `constant/<region>/dynamicMeshDict` selects it), and `dynamicFvMesh.update()`
 * `fileName` converts implicitly from `str` and `Word`
+* add forced assignment `field == other` (a field, tmp field or dimensioned
+  value) on every vol/surface/point field: OpenFOAM's `==`, which sets the cells
+  and every patch, fixedValue ones included, and returns None; `!=` raises
+  `TypeError`
+* add `field.boundaryFieldRef()[patch]` (index or name), returning the patch
+  field (`fvPatch*Field`, `fvsPatch*Field`, `pointPatch*Field`); `pf == values`
+  force-assigns a field, a uniform value, a tmp or a numpy array
+* add `pointMesh.New(mesh)`, `pointScalarField` and `pointVectorField` (with
+  `tmp_` types and `read_field`, including `default=`)
+* an unknown patch name in `field[name]` raises `ValueError` instead of a
+  FatalError
 
 ## [0.7.1]
 

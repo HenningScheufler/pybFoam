@@ -6,7 +6,7 @@ import enum
 from typing import Annotated, overload
 
 import numpy
-from numpy.typing import NDArray
+from numpy.typing import ArrayLike, NDArray
 
 from . import mules as mules
 
@@ -1932,6 +1932,35 @@ class volScalarField:
     @overload
     def assign(self, arg: tmp_volScalarField, /) -> None: ...
 
+    @overload  # type: ignore[override]
+    def __eq__(self, other: volScalarField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of the cells and every patch, fixedValue ones included; returns None. assign() is OpenFOAM's =, which a fixedValue patch ignores.
+        """
+
+    @overload
+    def __eq__(self, other: tmp_volScalarField) -> None: ...
+
+    @overload
+    def __eq__(self, value: dimensionedScalar) -> None: ...
+
+    def __ne__(self, other: object) -> bool:
+        """Raises TypeError: fields do not compare, == assigns."""
+
+    def boundaryFieldRef(self) -> volScalarField.Boundary:
+        """
+        The patch fields, indexed by patch index or name. field.boundaryFieldRef()[patch] == values sets one patch's values whatever its boundary condition (OpenFOAM's forced assignment).
+        """
+
+    class Boundary:
+        def __len__(self) -> int: ...
+
+        @overload
+        def __getitem__(self, arg: int, /) -> fvPatchScalarField: ...
+
+        @overload
+        def __getitem__(self, arg: str, /) -> fvPatchScalarField: ...
+
     @overload
     def relax(self) -> None: ...
 
@@ -1979,6 +2008,12 @@ def write(arg: surfaceTensorField, /) -> None: ...
 
 @overload
 def write(arg: surfaceSymmTensorField, /) -> None: ...
+
+@overload
+def write(arg: pointScalarField, /) -> None: ...
+
+@overload
+def write(arg: pointVectorField, /) -> None: ...
 
 class tmp_volVectorField:
     def __call__(self) -> volVectorField: ...
@@ -2121,6 +2156,35 @@ class volVectorField:
 
     @overload
     def assign(self, arg: tmp_volVectorField, /) -> None: ...
+
+    @overload  # type: ignore[override]
+    def __eq__(self, other: volVectorField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of the cells and every patch, fixedValue ones included; returns None. assign() is OpenFOAM's =, which a fixedValue patch ignores.
+        """
+
+    @overload
+    def __eq__(self, other: tmp_volVectorField) -> None: ...
+
+    @overload
+    def __eq__(self, value: dimensionedVector) -> None: ...
+
+    def __ne__(self, other: object) -> bool:
+        """Raises TypeError: fields do not compare, == assigns."""
+
+    def boundaryFieldRef(self) -> volVectorField.Boundary:
+        """
+        The patch fields, indexed by patch index or name. field.boundaryFieldRef()[patch] == values sets one patch's values whatever its boundary condition (OpenFOAM's forced assignment).
+        """
+
+    class Boundary:
+        def __len__(self) -> int: ...
+
+        @overload
+        def __getitem__(self, arg: int, /) -> fvPatchVectorField: ...
+
+        @overload
+        def __getitem__(self, arg: str, /) -> fvPatchVectorField: ...
 
     @overload
     def relax(self) -> None: ...
@@ -2286,6 +2350,35 @@ class volTensorField:
     @overload
     def assign(self, arg: tmp_volTensorField, /) -> None: ...
 
+    @overload  # type: ignore[override]
+    def __eq__(self, other: volTensorField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of the cells and every patch, fixedValue ones included; returns None. assign() is OpenFOAM's =, which a fixedValue patch ignores.
+        """
+
+    @overload
+    def __eq__(self, other: tmp_volTensorField) -> None: ...
+
+    @overload
+    def __eq__(self, value: dimensionedTensor) -> None: ...
+
+    def __ne__(self, other: object) -> bool:
+        """Raises TypeError: fields do not compare, == assigns."""
+
+    def boundaryFieldRef(self) -> volTensorField.Boundary:
+        """
+        The patch fields, indexed by patch index or name. field.boundaryFieldRef()[patch] == values sets one patch's values whatever its boundary condition (OpenFOAM's forced assignment).
+        """
+
+    class Boundary:
+        def __len__(self) -> int: ...
+
+        @overload
+        def __getitem__(self, arg: int, /) -> fvPatchTensorField: ...
+
+        @overload
+        def __getitem__(self, arg: str, /) -> fvPatchTensorField: ...
+
     @overload
     def relax(self) -> None: ...
 
@@ -2449,6 +2542,35 @@ class volSymmTensorField:
 
     @overload
     def assign(self, arg: tmp_volSymmTensorField, /) -> None: ...
+
+    @overload  # type: ignore[override]
+    def __eq__(self, other: volSymmTensorField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of the cells and every patch, fixedValue ones included; returns None. assign() is OpenFOAM's =, which a fixedValue patch ignores.
+        """
+
+    @overload
+    def __eq__(self, other: tmp_volSymmTensorField) -> None: ...
+
+    @overload
+    def __eq__(self, value: dimensionedSymmTensor) -> None: ...
+
+    def __ne__(self, other: object) -> bool:
+        """Raises TypeError: fields do not compare, == assigns."""
+
+    def boundaryFieldRef(self) -> volSymmTensorField.Boundary:
+        """
+        The patch fields, indexed by patch index or name. field.boundaryFieldRef()[patch] == values sets one patch's values whatever its boundary condition (OpenFOAM's forced assignment).
+        """
+
+    class Boundary:
+        def __len__(self) -> int: ...
+
+        @overload
+        def __getitem__(self, arg: int, /) -> fvPatchSymmTensorField: ...
+
+        @overload
+        def __getitem__(self, arg: str, /) -> fvPatchSymmTensorField: ...
 
     @overload
     def relax(self) -> None: ...
@@ -2624,6 +2746,35 @@ class surfaceScalarField:
     @overload
     def assign(self, arg: tmp_surfaceScalarField, /) -> None: ...
 
+    @overload  # type: ignore[override]
+    def __eq__(self, other: surfaceScalarField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of the cells and every patch, fixedValue ones included; returns None. assign() is OpenFOAM's =, which a fixedValue patch ignores.
+        """
+
+    @overload
+    def __eq__(self, other: tmp_surfaceScalarField) -> None: ...
+
+    @overload
+    def __eq__(self, value: dimensionedScalar) -> None: ...
+
+    def __ne__(self, other: object) -> bool:
+        """Raises TypeError: fields do not compare, == assigns."""
+
+    def boundaryFieldRef(self) -> surfaceScalarField.Boundary:
+        """
+        The patch fields, indexed by patch index or name. field.boundaryFieldRef()[patch] == values sets one patch's values whatever its boundary condition (OpenFOAM's forced assignment).
+        """
+
+    class Boundary:
+        def __len__(self) -> int: ...
+
+        @overload
+        def __getitem__(self, arg: int, /) -> fvsPatchScalarField: ...
+
+        @overload
+        def __getitem__(self, arg: str, /) -> fvsPatchScalarField: ...
+
     @overload
     def relax(self) -> None: ...
 
@@ -2787,6 +2938,35 @@ class surfaceVectorField:
 
     @overload
     def assign(self, arg: tmp_surfaceVectorField, /) -> None: ...
+
+    @overload  # type: ignore[override]
+    def __eq__(self, other: surfaceVectorField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of the cells and every patch, fixedValue ones included; returns None. assign() is OpenFOAM's =, which a fixedValue patch ignores.
+        """
+
+    @overload
+    def __eq__(self, other: tmp_surfaceVectorField) -> None: ...
+
+    @overload
+    def __eq__(self, value: dimensionedVector) -> None: ...
+
+    def __ne__(self, other: object) -> bool:
+        """Raises TypeError: fields do not compare, == assigns."""
+
+    def boundaryFieldRef(self) -> surfaceVectorField.Boundary:
+        """
+        The patch fields, indexed by patch index or name. field.boundaryFieldRef()[patch] == values sets one patch's values whatever its boundary condition (OpenFOAM's forced assignment).
+        """
+
+    class Boundary:
+        def __len__(self) -> int: ...
+
+        @overload
+        def __getitem__(self, arg: int, /) -> fvsPatchVectorField: ...
+
+        @overload
+        def __getitem__(self, arg: str, /) -> fvsPatchVectorField: ...
 
     @overload
     def relax(self) -> None: ...
@@ -2958,6 +3138,35 @@ class surfaceTensorField:
     @overload
     def assign(self, arg: tmp_surfaceTensorField, /) -> None: ...
 
+    @overload  # type: ignore[override]
+    def __eq__(self, other: surfaceTensorField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of the cells and every patch, fixedValue ones included; returns None. assign() is OpenFOAM's =, which a fixedValue patch ignores.
+        """
+
+    @overload
+    def __eq__(self, other: tmp_surfaceTensorField) -> None: ...
+
+    @overload
+    def __eq__(self, value: dimensionedTensor) -> None: ...
+
+    def __ne__(self, other: object) -> bool:
+        """Raises TypeError: fields do not compare, == assigns."""
+
+    def boundaryFieldRef(self) -> surfaceTensorField.Boundary:
+        """
+        The patch fields, indexed by patch index or name. field.boundaryFieldRef()[patch] == values sets one patch's values whatever its boundary condition (OpenFOAM's forced assignment).
+        """
+
+    class Boundary:
+        def __len__(self) -> int: ...
+
+        @overload
+        def __getitem__(self, arg: int, /) -> fvsPatchTensorField: ...
+
+        @overload
+        def __getitem__(self, arg: str, /) -> fvsPatchTensorField: ...
+
     @overload
     def relax(self) -> None: ...
 
@@ -3121,6 +3330,35 @@ class surfaceSymmTensorField:
 
     @overload
     def assign(self, arg: tmp_surfaceSymmTensorField, /) -> None: ...
+
+    @overload  # type: ignore[override]
+    def __eq__(self, other: surfaceSymmTensorField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of the cells and every patch, fixedValue ones included; returns None. assign() is OpenFOAM's =, which a fixedValue patch ignores.
+        """
+
+    @overload
+    def __eq__(self, other: tmp_surfaceSymmTensorField) -> None: ...
+
+    @overload
+    def __eq__(self, value: dimensionedSymmTensor) -> None: ...
+
+    def __ne__(self, other: object) -> bool:
+        """Raises TypeError: fields do not compare, == assigns."""
+
+    def boundaryFieldRef(self) -> surfaceSymmTensorField.Boundary:
+        """
+        The patch fields, indexed by patch index or name. field.boundaryFieldRef()[patch] == values sets one patch's values whatever its boundary condition (OpenFOAM's forced assignment).
+        """
+
+    class Boundary:
+        def __len__(self) -> int: ...
+
+        @overload
+        def __getitem__(self, arg: int, /) -> fvsPatchSymmTensorField: ...
+
+        @overload
+        def __getitem__(self, arg: str, /) -> fvsPatchSymmTensorField: ...
 
     @overload
     def relax(self) -> None: ...
@@ -3781,3 +4019,774 @@ class Pstream:
     @staticmethod
     def nProcs() -> int:
         """Return number of processes"""
+
+class fvPatchScalarField:
+    """
+    One patch's boundary condition of a geometric field, from field.boundaryFieldRef()[patch]. `pf == values` is OpenFOAM's forced assignment: it sets the patch values whatever the boundary condition, fixedValue included, and returns None. (Assigning field[patch] = values is OpenFOAM's `=`, which a fixedValue patch ignores.)
+    """
+
+    @overload  # type: ignore[override]
+    def __eq__(self, values: scalarField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of one value per patch face (point for a point field); returns None. A point patch without values of its own (zeroGradient, slip, ...) ignores it, as in OpenFOAM.
+        """
+
+    @overload
+    def __eq__(self, value: float) -> None:
+        """Forced assignment of a uniform value; returns None."""
+
+    @overload
+    def __eq__(self, values: tmp_scalarField) -> None:
+        """Forced assignment from a tmp field; returns None."""
+
+    @overload
+    def __eq__(self, values: ArrayLike) -> None:
+        """
+        Forced assignment from an array of shape (n,) or (n, nComponents); returns None.
+        """
+
+    def __ne__(self, other: object) -> bool:
+        """Raises TypeError: patch fields do not compare, == assigns."""
+
+    def __len__(self) -> int: ...
+
+    def size(self) -> int: ...
+
+    def name(self) -> str: ...
+
+    def type(self) -> str: ...
+
+    def fixesValue(self) -> bool: ...
+
+    def coupled(self) -> bool: ...
+
+class fvPatchVectorField:
+    """
+    One patch's boundary condition of a geometric field, from field.boundaryFieldRef()[patch]. `pf == values` is OpenFOAM's forced assignment: it sets the patch values whatever the boundary condition, fixedValue included, and returns None. (Assigning field[patch] = values is OpenFOAM's `=`, which a fixedValue patch ignores.)
+    """
+
+    @overload  # type: ignore[override]
+    def __eq__(self, values: vectorField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of one value per patch face (point for a point field); returns None. A point patch without values of its own (zeroGradient, slip, ...) ignores it, as in OpenFOAM.
+        """
+
+    @overload
+    def __eq__(self, value: vector) -> None:
+        """Forced assignment of a uniform value; returns None."""
+
+    @overload
+    def __eq__(self, values: tmp_vectorField) -> None:
+        """Forced assignment from a tmp field; returns None."""
+
+    @overload
+    def __eq__(self, values: ArrayLike) -> None:
+        """
+        Forced assignment from an array of shape (n,) or (n, nComponents); returns None.
+        """
+
+    def __ne__(self, other: object) -> bool:
+        """Raises TypeError: patch fields do not compare, == assigns."""
+
+    def __len__(self) -> int: ...
+
+    def size(self) -> int: ...
+
+    def name(self) -> str: ...
+
+    def type(self) -> str: ...
+
+    def fixesValue(self) -> bool: ...
+
+    def coupled(self) -> bool: ...
+
+class fvPatchTensorField:
+    """
+    One patch's boundary condition of a geometric field, from field.boundaryFieldRef()[patch]. `pf == values` is OpenFOAM's forced assignment: it sets the patch values whatever the boundary condition, fixedValue included, and returns None. (Assigning field[patch] = values is OpenFOAM's `=`, which a fixedValue patch ignores.)
+    """
+
+    @overload  # type: ignore[override]
+    def __eq__(self, values: tensorField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of one value per patch face (point for a point field); returns None. A point patch without values of its own (zeroGradient, slip, ...) ignores it, as in OpenFOAM.
+        """
+
+    @overload
+    def __eq__(self, value: tensor) -> None:
+        """Forced assignment of a uniform value; returns None."""
+
+    @overload
+    def __eq__(self, values: tmp_tensorField) -> None:
+        """Forced assignment from a tmp field; returns None."""
+
+    @overload
+    def __eq__(self, values: ArrayLike) -> None:
+        """
+        Forced assignment from an array of shape (n,) or (n, nComponents); returns None.
+        """
+
+    def __ne__(self, other: object) -> bool:
+        """Raises TypeError: patch fields do not compare, == assigns."""
+
+    def __len__(self) -> int: ...
+
+    def size(self) -> int: ...
+
+    def name(self) -> str: ...
+
+    def type(self) -> str: ...
+
+    def fixesValue(self) -> bool: ...
+
+    def coupled(self) -> bool: ...
+
+class fvPatchSymmTensorField:
+    """
+    One patch's boundary condition of a geometric field, from field.boundaryFieldRef()[patch]. `pf == values` is OpenFOAM's forced assignment: it sets the patch values whatever the boundary condition, fixedValue included, and returns None. (Assigning field[patch] = values is OpenFOAM's `=`, which a fixedValue patch ignores.)
+    """
+
+    @overload  # type: ignore[override]
+    def __eq__(self, values: symmTensorField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of one value per patch face (point for a point field); returns None. A point patch without values of its own (zeroGradient, slip, ...) ignores it, as in OpenFOAM.
+        """
+
+    @overload
+    def __eq__(self, value: symmTensor) -> None:
+        """Forced assignment of a uniform value; returns None."""
+
+    @overload
+    def __eq__(self, values: tmp_symmTensorField) -> None:
+        """Forced assignment from a tmp field; returns None."""
+
+    @overload
+    def __eq__(self, values: ArrayLike) -> None:
+        """
+        Forced assignment from an array of shape (n,) or (n, nComponents); returns None.
+        """
+
+    def __ne__(self, other: object) -> bool:
+        """Raises TypeError: patch fields do not compare, == assigns."""
+
+    def __len__(self) -> int: ...
+
+    def size(self) -> int: ...
+
+    def name(self) -> str: ...
+
+    def type(self) -> str: ...
+
+    def fixesValue(self) -> bool: ...
+
+    def coupled(self) -> bool: ...
+
+class fvsPatchScalarField:
+    """
+    One patch's boundary condition of a geometric field, from field.boundaryFieldRef()[patch]. `pf == values` is OpenFOAM's forced assignment: it sets the patch values whatever the boundary condition, fixedValue included, and returns None. (Assigning field[patch] = values is OpenFOAM's `=`, which a fixedValue patch ignores.)
+    """
+
+    @overload  # type: ignore[override]
+    def __eq__(self, values: scalarField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of one value per patch face (point for a point field); returns None. A point patch without values of its own (zeroGradient, slip, ...) ignores it, as in OpenFOAM.
+        """
+
+    @overload
+    def __eq__(self, value: float) -> None:
+        """Forced assignment of a uniform value; returns None."""
+
+    @overload
+    def __eq__(self, values: tmp_scalarField) -> None:
+        """Forced assignment from a tmp field; returns None."""
+
+    @overload
+    def __eq__(self, values: ArrayLike) -> None:
+        """
+        Forced assignment from an array of shape (n,) or (n, nComponents); returns None.
+        """
+
+    def __ne__(self, other: object) -> bool:
+        """Raises TypeError: patch fields do not compare, == assigns."""
+
+    def __len__(self) -> int: ...
+
+    def size(self) -> int: ...
+
+    def name(self) -> str: ...
+
+    def type(self) -> str: ...
+
+    def fixesValue(self) -> bool: ...
+
+    def coupled(self) -> bool: ...
+
+class fvsPatchVectorField:
+    """
+    One patch's boundary condition of a geometric field, from field.boundaryFieldRef()[patch]. `pf == values` is OpenFOAM's forced assignment: it sets the patch values whatever the boundary condition, fixedValue included, and returns None. (Assigning field[patch] = values is OpenFOAM's `=`, which a fixedValue patch ignores.)
+    """
+
+    @overload  # type: ignore[override]
+    def __eq__(self, values: vectorField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of one value per patch face (point for a point field); returns None. A point patch without values of its own (zeroGradient, slip, ...) ignores it, as in OpenFOAM.
+        """
+
+    @overload
+    def __eq__(self, value: vector) -> None:
+        """Forced assignment of a uniform value; returns None."""
+
+    @overload
+    def __eq__(self, values: tmp_vectorField) -> None:
+        """Forced assignment from a tmp field; returns None."""
+
+    @overload
+    def __eq__(self, values: ArrayLike) -> None:
+        """
+        Forced assignment from an array of shape (n,) or (n, nComponents); returns None.
+        """
+
+    def __ne__(self, other: object) -> bool:
+        """Raises TypeError: patch fields do not compare, == assigns."""
+
+    def __len__(self) -> int: ...
+
+    def size(self) -> int: ...
+
+    def name(self) -> str: ...
+
+    def type(self) -> str: ...
+
+    def fixesValue(self) -> bool: ...
+
+    def coupled(self) -> bool: ...
+
+class fvsPatchTensorField:
+    """
+    One patch's boundary condition of a geometric field, from field.boundaryFieldRef()[patch]. `pf == values` is OpenFOAM's forced assignment: it sets the patch values whatever the boundary condition, fixedValue included, and returns None. (Assigning field[patch] = values is OpenFOAM's `=`, which a fixedValue patch ignores.)
+    """
+
+    @overload  # type: ignore[override]
+    def __eq__(self, values: tensorField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of one value per patch face (point for a point field); returns None. A point patch without values of its own (zeroGradient, slip, ...) ignores it, as in OpenFOAM.
+        """
+
+    @overload
+    def __eq__(self, value: tensor) -> None:
+        """Forced assignment of a uniform value; returns None."""
+
+    @overload
+    def __eq__(self, values: tmp_tensorField) -> None:
+        """Forced assignment from a tmp field; returns None."""
+
+    @overload
+    def __eq__(self, values: ArrayLike) -> None:
+        """
+        Forced assignment from an array of shape (n,) or (n, nComponents); returns None.
+        """
+
+    def __ne__(self, other: object) -> bool:
+        """Raises TypeError: patch fields do not compare, == assigns."""
+
+    def __len__(self) -> int: ...
+
+    def size(self) -> int: ...
+
+    def name(self) -> str: ...
+
+    def type(self) -> str: ...
+
+    def fixesValue(self) -> bool: ...
+
+    def coupled(self) -> bool: ...
+
+class fvsPatchSymmTensorField:
+    """
+    One patch's boundary condition of a geometric field, from field.boundaryFieldRef()[patch]. `pf == values` is OpenFOAM's forced assignment: it sets the patch values whatever the boundary condition, fixedValue included, and returns None. (Assigning field[patch] = values is OpenFOAM's `=`, which a fixedValue patch ignores.)
+    """
+
+    @overload  # type: ignore[override]
+    def __eq__(self, values: symmTensorField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of one value per patch face (point for a point field); returns None. A point patch without values of its own (zeroGradient, slip, ...) ignores it, as in OpenFOAM.
+        """
+
+    @overload
+    def __eq__(self, value: symmTensor) -> None:
+        """Forced assignment of a uniform value; returns None."""
+
+    @overload
+    def __eq__(self, values: tmp_symmTensorField) -> None:
+        """Forced assignment from a tmp field; returns None."""
+
+    @overload
+    def __eq__(self, values: ArrayLike) -> None:
+        """
+        Forced assignment from an array of shape (n,) or (n, nComponents); returns None.
+        """
+
+    def __ne__(self, other: object) -> bool:
+        """Raises TypeError: patch fields do not compare, == assigns."""
+
+    def __len__(self) -> int: ...
+
+    def size(self) -> int: ...
+
+    def name(self) -> str: ...
+
+    def type(self) -> str: ...
+
+    def fixesValue(self) -> bool: ...
+
+    def coupled(self) -> bool: ...
+
+class pointMesh:
+    @staticmethod
+    def New(mesh: fvMesh) -> pointMesh:
+        """The mesh's pointMesh, built and registered on first use"""
+
+    def size(self) -> int:
+        """Number of points"""
+
+    def __call__(self) -> polyMesh:
+        """The underlying polyMesh"""
+
+class tmp_pointScalarField:
+    def __call__(self) -> pointScalarField: ...
+
+    def ref(self) -> pointScalarField: ...
+
+    def __neg__(self) -> tmp_pointScalarField: ...
+
+    @overload
+    def __add__(self, arg: pointScalarField, /) -> tmp_pointScalarField: ...
+
+    @overload
+    def __add__(self, arg: tmp_pointScalarField, /) -> tmp_pointScalarField: ...
+
+    @overload
+    def __sub__(self, arg: pointScalarField, /) -> tmp_pointScalarField: ...
+
+    @overload
+    def __sub__(self, arg: tmp_pointScalarField, /) -> tmp_pointScalarField: ...
+
+    @overload
+    def __mul__(self, arg: float, /) -> tmp_pointScalarField: ...
+
+    @overload
+    def __mul__(self, arg: dimensionedScalar, /) -> tmp_pointScalarField: ...
+
+    def __rmul__(self, arg: float, /) -> tmp_pointScalarField: ...
+
+    def __truediv__(self, arg: dimensionedScalar, /) -> tmp_pointScalarField: ...
+
+class pointScalarField:
+    """A field on the mesh points (pointMesh), e.g. a motion solver's pointDisplacement."""
+
+    @overload
+    def __init__(self, arg: pointScalarField, /) -> None: ...
+
+    @overload
+    def __init__(self, arg: tmp_pointScalarField, /) -> None: ...
+
+    @overload
+    def __init__(self, arg0: Word, arg1: tmp_pointScalarField, /) -> None: ...
+
+    def correctBoundaryConditions(self) -> None: ...
+
+    @overload
+    @staticmethod
+    def read_field(mesh: fvMesh, name: str) -> pointScalarField: ...
+
+    @overload
+    @staticmethod
+    def read_field(mesh: fvMesh, name: str, register: bool) -> pointScalarField: ...
+
+    @overload
+    @staticmethod
+    def read_field(mesh: fvMesh, name: str, *, default: pointScalarField) -> pointScalarField: ...
+
+    @overload
+    @staticmethod
+    def read_field(mesh: fvMesh, name: str, *, default: tmp_pointScalarField) -> pointScalarField: ...
+
+    @overload
+    @staticmethod
+    def read_field(mesh: fvMesh, name: str, *, default: typing.Callable[[], pointScalarField | tmp_pointScalarField]) -> pointScalarField: ...
+
+    @staticmethod
+    def read_internal_field(mesh: fvMesh, name: str) -> scalarField: ...
+
+    @staticmethod
+    def from_registry(arg0: fvMesh, arg1: str, /) -> pointScalarField: ...
+
+    @staticmethod
+    def list_objects(arg: fvMesh, /) -> wordList: ...
+
+    def internalField(self) -> scalarField: ...
+
+    def __getitem__(self, arg: str, /) -> scalarField:
+        """
+        "internalField" or a patch name; a point patch must hold values (fixedValue, calculated, ...), else ValueError.
+        """
+
+    def __setitem__(self, arg0: str, arg1: scalarField, /) -> None: ...
+
+    @overload
+    def __add__(self, arg: pointScalarField, /) -> tmp_pointScalarField: ...
+
+    @overload
+    def __add__(self, arg: tmp_pointScalarField, /) -> tmp_pointScalarField: ...
+
+    @overload
+    def __sub__(self, arg: pointScalarField, /) -> tmp_pointScalarField: ...
+
+    @overload
+    def __sub__(self, arg: tmp_pointScalarField, /) -> tmp_pointScalarField: ...
+
+    @overload
+    def __mul__(self, arg: float, /) -> tmp_pointScalarField: ...
+
+    @overload
+    def __mul__(self, arg: dimensionedScalar, /) -> tmp_pointScalarField: ...
+
+    def __rmul__(self, arg: float, /) -> tmp_pointScalarField: ...
+
+    @overload
+    def __truediv__(self, arg: float, /) -> tmp_pointScalarField: ...
+
+    @overload
+    def __truediv__(self, arg: dimensionedScalar, /) -> tmp_pointScalarField: ...
+
+    def __neg__(self) -> tmp_pointScalarField: ...
+
+    @overload
+    def assign(self, arg: pointScalarField, /) -> None: ...
+
+    @overload
+    def assign(self, arg: tmp_pointScalarField, /) -> None: ...
+
+    @overload  # type: ignore[override]
+    def __eq__(self, other: pointScalarField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of the cells and every patch, fixedValue ones included; returns None. assign() is OpenFOAM's =, which a fixedValue patch ignores.
+        """
+
+    @overload
+    def __eq__(self, other: tmp_pointScalarField) -> None: ...
+
+    @overload
+    def __eq__(self, value: dimensionedScalar) -> None: ...
+
+    def __ne__(self, other: object) -> bool:
+        """Raises TypeError: fields do not compare, == assigns."""
+
+    def boundaryFieldRef(self) -> pointScalarField.Boundary:
+        """
+        The patch fields, indexed by patch index or name. field.boundaryFieldRef()[patch] == values sets one patch's values whatever its boundary condition (OpenFOAM's forced assignment).
+        """
+
+    class Boundary:
+        def __len__(self) -> int: ...
+
+        @overload
+        def __getitem__(self, arg: int, /) -> pointPatchScalarField: ...
+
+        @overload
+        def __getitem__(self, arg: str, /) -> pointPatchScalarField: ...
+
+    def storePrevIter(self) -> None: ...
+
+    def needReference(self) -> bool: ...
+
+    def fixesValue(self, patchi: int) -> bool: ...
+
+    def dimensions(self) -> dimensionSet: ...
+
+    @staticmethod
+    def uniform(name: str, mesh: pointMesh, value: dimensionedScalar, patchFieldTypes: list[str]) -> pointScalarField: ...
+
+    def mesh(self) -> pointMesh: ...
+
+    def name(self) -> str: ...
+
+    def oldTime(self) -> pointScalarField: ...
+
+    def timeIndex(self) -> int: ...
+
+    def setTimeIndex(self, index: int) -> None: ...
+
+class pointPatchScalarField:
+    """
+    One patch's boundary condition of a geometric field, from field.boundaryFieldRef()[patch]. `pf == values` is OpenFOAM's forced assignment: it sets the patch values whatever the boundary condition, fixedValue included, and returns None. (Assigning field[patch] = values is OpenFOAM's `=`, which a fixedValue patch ignores.)
+    """
+
+    @overload  # type: ignore[override]
+    def __eq__(self, values: scalarField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of one value per patch face (point for a point field); returns None. A point patch without values of its own (zeroGradient, slip, ...) ignores it, as in OpenFOAM.
+        """
+
+    @overload
+    def __eq__(self, value: float) -> None:
+        """Forced assignment of a uniform value; returns None."""
+
+    @overload
+    def __eq__(self, values: tmp_scalarField) -> None:
+        """Forced assignment from a tmp field; returns None."""
+
+    @overload
+    def __eq__(self, values: ArrayLike) -> None:
+        """
+        Forced assignment from an array of shape (n,) or (n, nComponents); returns None.
+        """
+
+    def __ne__(self, other: object) -> bool:
+        """Raises TypeError: patch fields do not compare, == assigns."""
+
+    def __len__(self) -> int: ...
+
+    def size(self) -> int: ...
+
+    def name(self) -> str: ...
+
+    def type(self) -> str: ...
+
+    def fixesValue(self) -> bool: ...
+
+    def coupled(self) -> bool: ...
+
+class tmp_pointVectorField:
+    def __call__(self) -> pointVectorField: ...
+
+    def ref(self) -> pointVectorField: ...
+
+    def __neg__(self) -> tmp_pointVectorField: ...
+
+    @overload
+    def __add__(self, arg: pointVectorField, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __add__(self, arg: tmp_pointVectorField, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __add__(self, arg: dimensionedVector, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __sub__(self, arg: pointVectorField, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __sub__(self, arg: tmp_pointVectorField, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __sub__(self, arg: dimensionedVector, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __mul__(self, arg: float, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __mul__(self, arg: dimensionedScalar, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __mul__(self, arg: pointScalarField, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __mul__(self, arg: tmp_pointScalarField, /) -> tmp_pointVectorField: ...
+
+    def __rmul__(self, arg: float, /) -> tmp_pointVectorField: ...
+
+    def __truediv__(self, arg: dimensionedScalar, /) -> tmp_pointVectorField: ...
+
+class pointVectorField:
+    """A field on the mesh points (pointMesh), e.g. a motion solver's pointDisplacement."""
+
+    @overload
+    def __init__(self, arg: pointVectorField, /) -> None: ...
+
+    @overload
+    def __init__(self, arg: tmp_pointVectorField, /) -> None: ...
+
+    @overload
+    def __init__(self, arg0: Word, arg1: tmp_pointVectorField, /) -> None: ...
+
+    def correctBoundaryConditions(self) -> None: ...
+
+    @overload
+    @staticmethod
+    def read_field(mesh: fvMesh, name: str) -> pointVectorField: ...
+
+    @overload
+    @staticmethod
+    def read_field(mesh: fvMesh, name: str, register: bool) -> pointVectorField: ...
+
+    @overload
+    @staticmethod
+    def read_field(mesh: fvMesh, name: str, *, default: pointVectorField) -> pointVectorField: ...
+
+    @overload
+    @staticmethod
+    def read_field(mesh: fvMesh, name: str, *, default: tmp_pointVectorField) -> pointVectorField: ...
+
+    @overload
+    @staticmethod
+    def read_field(mesh: fvMesh, name: str, *, default: typing.Callable[[], pointVectorField | tmp_pointVectorField]) -> pointVectorField: ...
+
+    @staticmethod
+    def read_internal_field(mesh: fvMesh, name: str) -> vectorField: ...
+
+    @staticmethod
+    def from_registry(arg0: fvMesh, arg1: str, /) -> pointVectorField: ...
+
+    @staticmethod
+    def list_objects(arg: fvMesh, /) -> wordList: ...
+
+    def internalField(self) -> vectorField: ...
+
+    def __getitem__(self, arg: str, /) -> vectorField:
+        """
+        "internalField" or a patch name; a point patch must hold values (fixedValue, calculated, ...), else ValueError.
+        """
+
+    def __setitem__(self, arg0: str, arg1: vectorField, /) -> None: ...
+
+    @overload
+    def __add__(self, arg: pointVectorField, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __add__(self, arg: tmp_pointVectorField, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __add__(self, arg: dimensionedVector, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __sub__(self, arg: pointVectorField, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __sub__(self, arg: tmp_pointVectorField, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __sub__(self, arg: dimensionedVector, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __mul__(self, arg: float, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __mul__(self, arg: dimensionedScalar, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __mul__(self, arg: pointScalarField, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __mul__(self, arg: tmp_pointScalarField, /) -> tmp_pointVectorField: ...
+
+    def __rmul__(self, arg: float, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __truediv__(self, arg: float, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __truediv__(self, arg: dimensionedScalar, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __truediv__(self, arg: pointScalarField, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __truediv__(self, arg: tmp_pointScalarField, /) -> tmp_pointVectorField: ...
+
+    def __neg__(self) -> tmp_pointVectorField: ...
+
+    @overload
+    def assign(self, arg: pointVectorField, /) -> None: ...
+
+    @overload
+    def assign(self, arg: tmp_pointVectorField, /) -> None: ...
+
+    @overload  # type: ignore[override]
+    def __eq__(self, other: pointVectorField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of the cells and every patch, fixedValue ones included; returns None. assign() is OpenFOAM's =, which a fixedValue patch ignores.
+        """
+
+    @overload
+    def __eq__(self, other: tmp_pointVectorField) -> None: ...
+
+    @overload
+    def __eq__(self, value: dimensionedVector) -> None: ...
+
+    def __ne__(self, other: object) -> bool:
+        """Raises TypeError: fields do not compare, == assigns."""
+
+    def boundaryFieldRef(self) -> pointVectorField.Boundary:
+        """
+        The patch fields, indexed by patch index or name. field.boundaryFieldRef()[patch] == values sets one patch's values whatever its boundary condition (OpenFOAM's forced assignment).
+        """
+
+    class Boundary:
+        def __len__(self) -> int: ...
+
+        @overload
+        def __getitem__(self, arg: int, /) -> pointPatchVectorField: ...
+
+        @overload
+        def __getitem__(self, arg: str, /) -> pointPatchVectorField: ...
+
+    def storePrevIter(self) -> None: ...
+
+    def needReference(self) -> bool: ...
+
+    def fixesValue(self, patchi: int) -> bool: ...
+
+    def dimensions(self) -> dimensionSet: ...
+
+    @staticmethod
+    def uniform(name: str, mesh: pointMesh, value: dimensionedVector, patchFieldTypes: list[str]) -> pointVectorField: ...
+
+    def mesh(self) -> pointMesh: ...
+
+    def name(self) -> str: ...
+
+    def oldTime(self) -> pointVectorField: ...
+
+    def timeIndex(self) -> int: ...
+
+    def setTimeIndex(self, index: int) -> None: ...
+
+class pointPatchVectorField:
+    """
+    One patch's boundary condition of a geometric field, from field.boundaryFieldRef()[patch]. `pf == values` is OpenFOAM's forced assignment: it sets the patch values whatever the boundary condition, fixedValue included, and returns None. (Assigning field[patch] = values is OpenFOAM's `=`, which a fixedValue patch ignores.)
+    """
+
+    @overload  # type: ignore[override]
+    def __eq__(self, values: vectorField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of one value per patch face (point for a point field); returns None. A point patch without values of its own (zeroGradient, slip, ...) ignores it, as in OpenFOAM.
+        """
+
+    @overload
+    def __eq__(self, value: vector) -> None:
+        """Forced assignment of a uniform value; returns None."""
+
+    @overload
+    def __eq__(self, values: tmp_vectorField) -> None:
+        """Forced assignment from a tmp field; returns None."""
+
+    @overload
+    def __eq__(self, values: ArrayLike) -> None:
+        """
+        Forced assignment from an array of shape (n,) or (n, nComponents); returns None.
+        """
+
+    def __ne__(self, other: object) -> bool:
+        """Raises TypeError: patch fields do not compare, == assigns."""
+
+    def __len__(self) -> int: ...
+
+    def size(self) -> int: ...
+
+    def name(self) -> str: ...
+
+    def type(self) -> str: ...
+
+    def fixesValue(self) -> bool: ...
+
+    def coupled(self) -> bool: ...
