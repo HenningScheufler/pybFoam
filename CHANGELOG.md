@@ -26,6 +26,12 @@
 * add `meshing.scale_surface(input_path, output_path, scale)`, the
   `surfaceTransformPoints -scale` of OpenFOAM: one factor or three (x, y, z);
   the STL solid names are kept
+* add `meshing.split_mesh_regions(runtime, overwrite=True,
+  interface_patch_type="mappedWall", verbose=False)`, a port of
+  `splitMeshRegions -cellZonesOnly [-overwrite]`: writes one region per
+  cellZone to constant/<zone>/polyMesh with its fields, and returns each
+  region's name and mesh statistics; `interface_patch_type="wall"` writes the
+  `<a>_to_<b>` interface patches as plain walls without mapped information
 
 ## [0.7.2]
 

@@ -96,3 +96,50 @@ def scale_surface(input_path: str, output_path: str, scale: float | Sequence[flo
     RuntimeError
         If the surface cannot be read or written.
     """
+
+def split_mesh_regions(runtime: pybFoam.pybFoam_core.Time, overwrite: bool = True, interface_patch_type: str = 'mappedWall', verbose: bool = False) -> list[dict[str, typing.Any]]:
+    """
+    Split the mesh into one region per cellZone, as
+    ``splitMeshRegions -cellZonesOnly [-overwrite]``.
+
+    Reads constant/polyMesh and the fields of the current time of
+    ``runtime`` from disk (an fvMesh already open in Python is not
+    used or changed). Every cell must be in exactly one cellZone.
+    Each region's mesh is written to constant/<zone>/polyMesh (with
+    ``overwrite``; else to the next time), its fields to
+    <time>/<zone>/, and a dummy system/<zone>/fvSchemes and
+    fvSolution when missing. Between two regions a and b the
+    patches ``a_to_b`` and ``b_to_a`` are added. As the utility,
+    it also writes the cell-to-region map constant/cellToRegion and
+    <time>/cellToRegion.
+
+    Parameters
+    ----------
+    runtime : Time
+        OpenFOAM Time object for the case. Without ``overwrite`` it
+        is advanced by one time step.
+    overwrite : bool, optional
+        Write the regions to the mesh's instance (default: True).
+    interface_patch_type : str, optional
+        ``"mappedWall"`` (default, as the utility) or ``"wall"``:
+        plain walls without mapped (sample) information.
+    verbose : bool, optional
+        Print the utility's output (default: False).
+
+    Returns
+    -------
+    list of dict
+        Per region: ``name``, ``nCells``, ``nPoints``, ``nFaces``,
+        ``nInternalFaces``, ``nBoundaryFaces``, ``patches`` (each
+        ``name``, ``type``, ``nFaces``, ``startFace``),
+        ``bounds_min`` and ``bounds_max``. Empty when there is only
+        one cellZone (nothing is written).
+
+    Raises
+    ------
+    ValueError
+        If ``interface_patch_type`` is neither of the two.
+    RuntimeError
+        If a cell is in no or in several cellZones, or on another
+        OpenFOAM error.
+    """
