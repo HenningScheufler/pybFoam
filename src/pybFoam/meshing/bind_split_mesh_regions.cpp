@@ -24,8 +24,9 @@ Description
         Copyright (C) 2015-2024 OpenCFD Ltd.
     keeping only what the -cellZonesOnly path needs (no -blockedFaces,
     -useFaceZones, -addZones/-combineZones, -prefixRegion, -largestOnly,
-    -insidePoint, -makeCellZones, -detectOnly). The one addition is the
-    interface patch type: "mappedWall" (the utility's) or "wall".
+    -insidePoint, -makeCellZones, -detectOnly). Additions: the interface
+    patch type ("mappedWall", the utility's, or "wall"), and splitting the
+    caller's fvMesh in memory, restoring its patches afterwards.
 
 \*---------------------------------------------------------------------------*/
 
@@ -919,29 +920,19 @@ void writeCellToRegion(const fvMesh& mesh, const labelList& cellRegion)
 }
 
 
-// Body of splitMeshRegions.C main() for -cellZonesOnly
+// Body of splitMeshRegions.C main() for -cellZonesOnly. The interface
+// patches it adds to 'mesh' are left on it (see removeAddedPatches).
+// clearOut: drop the mesh's demand-driven data, as the utility does (not
+// for a mesh the caller holds, whose geometry Python may reference).
 nb::list splitMeshRegionsCellZones
 (
-    Time& runTime,
+    fvMesh& mesh,
     const bool overwrite,
-    const bool mappedInterfaces
+    const bool mappedInterfaces,
+    const bool clearOut
 )
 {
-    // createNamedMesh.H, but not registered on runTime: the mesh gets
-    // interface patches added, and an fvMesh already open in Python (e.g.
-    // from snappyHexMesh) may be registered under the same name.
-    fvMesh mesh
-    (
-        IOobject
-        (
-            polyMesh::defaultRegion,
-            runTime.timeName(),
-            runTime,
-            IOobject::MUST_READ,
-            IOobject::NO_WRITE,
-            IOobject::NO_REGISTER
-        )
-    );
+    Time& runTime = const_cast<Time&>(mesh.time());
 
     const word oldInstance = mesh.pointsInstance();
 
@@ -1054,6 +1045,13 @@ nb::list splitMeshRegionsCellZones
 
     IOobjectList objects(mesh, runTime.timeName());
 
+    // A field already registered on the mesh (e.g. read or changed in
+    // Python) is split as it is in memory, not re-read
+    for (const word& name : mesh.sortedNames())
+    {
+        objects.remove(name);
+    }
+
     // Read vol fields.
 
     PtrList<volScalarField> vsFlds;
@@ -1092,7 +1090,10 @@ nb::list splitMeshRegionsCellZones
 
 
     // Remove any demand-driven fields ('S', 'V' etc)
-    mesh.clearOut();
+    if (clearOut)
+    {
+        mesh.clearOut();
+    }
 
 
     nb::list regions;
@@ -1155,6 +1156,38 @@ nb::list splitMeshRegionsCellZones
     return regions;
 }
 
+
+// Remove the patches not named in patchNames (the interface patches
+// addRegionPatches added), with their patch fields on the registered fields
+void removeAddedPatches(fvMesh& mesh, const wordList& patchNames)
+{
+    const polyBoundaryMesh& patches = mesh.boundaryMesh();
+    if (patches.size() == patchNames.size())
+    {
+        return;
+    }
+
+    labelList oldToNew(patches.size(), -1);
+    label newI = 0;
+    forAll(patches, patchi)
+    {
+        if (patchNames.found(patches[patchi].name()))
+        {
+            oldToNew[patchi] = newI++;
+        }
+    }
+    const label nKeptPatches = newI;
+    forAll(oldToNew, patchi)
+    {
+        if (oldToNew[patchi] == -1)
+        {
+            oldToNew[patchi] = newI++;
+        }
+    }
+
+    fvMeshTools::reorderPatches(mesh, oldToNew, nKeptPatches, true);
+}
+
 } // End anonymous namespace
 
 
@@ -1162,9 +1195,10 @@ nb::list splitMeshRegionsCellZones
 
 nb::list splitMeshRegions
 (
-    Time& runTime,
+    fvMesh& mesh,
     const bool overwrite,
     const std::string& interfacePatchType,
+    const bool readFromDisk,
     const bool verbose
 )
 {
@@ -1176,6 +1210,7 @@ nb::list splitMeshRegions
            + interfacePatchType + "\"").c_str()
         );
     }
+    const bool mappedInterfaces = (interfacePatchType == "mappedWall");
 
     // Suppress the utility's output unless verbose
     std::ostringstream buffer;
@@ -1185,21 +1220,57 @@ nb::list splitMeshRegions
         Foam::Info.stdStream().rdbuf(buffer.rdbuf());
     }
 
+    // The caller's patches, restored after the split
+    const wordList patchNames(mesh.boundaryMesh().names());
+
     FatalErrorsThrow throwErrors;
     try
     {
-        nb::list regions = splitMeshRegionsCellZones
-        (
-            runTime,
-            overwrite,
-            interfacePatchType == "mappedWall"
-        );
+        nb::list regions;
+        if (readFromDisk)
+        {
+            // createNamedMesh.H, but not registered on the Time: an fvMesh
+            // of the same name (the caller's) is registered already
+            fvMesh diskMesh
+            (
+                IOobject
+                (
+                    mesh.name(),
+                    mesh.time().timeName(),
+                    mesh.time(),
+                    IOobject::MUST_READ,
+                    IOobject::NO_WRITE,
+                    IOobject::NO_REGISTER
+                )
+            );
+            regions = splitMeshRegionsCellZones
+            (
+                diskMesh, overwrite, mappedInterfaces, true
+            );
+        }
+        else
+        {
+            regions = splitMeshRegionsCellZones
+            (
+                mesh, overwrite, mappedInterfaces, false
+            );
+            removeAddedPatches(mesh, patchNames);
+        }
         Foam::Info.stdStream().rdbuf(oldCoutBuffer);
         return regions;
     }
     catch (const Foam::error& e)
     {
         Foam::Info.stdStream().rdbuf(oldCoutBuffer);
+        if (!readFromDisk)
+        {
+            try
+            {
+                removeAddedPatches(mesh, patchNames);
+            }
+            catch (const Foam::error&)
+            {}
+        }
         throw std::runtime_error
         (
             std::string("OpenFOAM error in split_mesh_regions: ")
@@ -1217,35 +1288,49 @@ nb::list splitMeshRegions
 void addSplitMeshRegionsBindings(nb::module_& m)
 {
     m.def("split_mesh_regions", &splitMeshRegions,
-        nb::arg("runtime"),
+        nb::arg("mesh"),
         nb::arg("overwrite") = true,
         nb::arg("interface_patch_type") = "mappedWall",
+        nb::arg("read_from_disk") = false,
         nb::arg("verbose") = false,
         R"pbdoc(
             Split the mesh into one region per cellZone, as
             ``splitMeshRegions -cellZonesOnly [-overwrite]``.
 
-            Reads constant/polyMesh and the fields of the current time of
-            ``runtime`` from disk (an fvMesh already open in Python is not
-            used or changed). Every cell must be in exactly one cellZone.
-            Each region's mesh is written to constant/<zone>/polyMesh (with
-            ``overwrite``; else to the next time), its fields to
-            <time>/<zone>/, and a dummy system/<zone>/fvSchemes and
-            fvSolution when missing. Between two regions a and b the
-            patches ``a_to_b`` and ``b_to_a`` are added. As the utility,
-            it also writes the cell-to-region map constant/cellToRegion and
-            <time>/cellToRegion.
+            Every cell must be in exactly one cellZone. Each region's mesh
+            is written to constant/<zone>/polyMesh (with ``overwrite``;
+            else to the next time), its fields to <time>/<zone>/, and a
+            dummy system/<zone>/fvSchemes and fvSolution when missing.
+            Between two regions a and b the patches ``a_to_b`` and
+            ``b_to_a`` are added. As the utility, it also writes the
+            cell-to-region map constant/cellToRegion and <time>/cellToRegion.
+
+            The fields split are those registered on the mesh, as they are
+            in memory, and the vol/surface fields in the current time
+            directory that are not registered.
+
+            ``mesh`` keeps its patches, zones and fields: the interface
+            patches are added to it while splitting (with a patch field on
+            each registered field) and removed again afterwards, also on
+            error. Adding them clears the mesh's demand-driven data, so
+            geometry fetched before the call (``C()``, ``V()``, ...) must be
+            fetched again. With ``read_from_disk`` the mesh is not touched.
 
             Parameters
             ----------
-            runtime : Time
-                OpenFOAM Time object for the case. Without ``overwrite`` it
-                is advanced by one time step.
+            mesh : fvMesh
+                The mesh to split, e.g. the one ``generate_snappy_hex_mesh``
+                left. Without ``overwrite`` its Time is advanced by one
+                time step.
             overwrite : bool, optional
                 Write the regions to the mesh's instance (default: True).
             interface_patch_type : str, optional
                 ``"mappedWall"`` (default, as the utility) or ``"wall"``:
                 plain walls without mapped (sample) information.
+            read_from_disk : bool, optional
+                Split the mesh and fields as written on disk (re-read for
+                ``mesh.time()`` and the region of ``mesh``) instead of
+                ``mesh`` (default: False).
             verbose : bool, optional
                 Print the utility's output (default: False).
 

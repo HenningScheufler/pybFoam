@@ -97,32 +97,45 @@ def scale_surface(input_path: str, output_path: str, scale: float | Sequence[flo
         If the surface cannot be read or written.
     """
 
-def split_mesh_regions(runtime: pybFoam.pybFoam_core.Time, overwrite: bool = True, interface_patch_type: str = 'mappedWall', verbose: bool = False) -> list[dict[str, typing.Any]]:
+def split_mesh_regions(mesh: pybFoam.pybFoam_core.fvMesh, overwrite: bool = True, interface_patch_type: str = 'mappedWall', read_from_disk: bool = False, verbose: bool = False) -> list[dict[str, typing.Any]]:
     """
     Split the mesh into one region per cellZone, as
     ``splitMeshRegions -cellZonesOnly [-overwrite]``.
 
-    Reads constant/polyMesh and the fields of the current time of
-    ``runtime`` from disk (an fvMesh already open in Python is not
-    used or changed). Every cell must be in exactly one cellZone.
-    Each region's mesh is written to constant/<zone>/polyMesh (with
-    ``overwrite``; else to the next time), its fields to
-    <time>/<zone>/, and a dummy system/<zone>/fvSchemes and
-    fvSolution when missing. Between two regions a and b the
-    patches ``a_to_b`` and ``b_to_a`` are added. As the utility,
-    it also writes the cell-to-region map constant/cellToRegion and
-    <time>/cellToRegion.
+    Every cell must be in exactly one cellZone. Each region's mesh
+    is written to constant/<zone>/polyMesh (with ``overwrite``;
+    else to the next time), its fields to <time>/<zone>/, and a
+    dummy system/<zone>/fvSchemes and fvSolution when missing.
+    Between two regions a and b the patches ``a_to_b`` and
+    ``b_to_a`` are added. As the utility, it also writes the
+    cell-to-region map constant/cellToRegion and <time>/cellToRegion.
+
+    The fields split are those registered on the mesh, as they are
+    in memory, and the vol/surface fields in the current time
+    directory that are not registered.
+
+    ``mesh`` keeps its patches, zones and fields: the interface
+    patches are added to it while splitting (with a patch field on
+    each registered field) and removed again afterwards, also on
+    error. Adding them clears the mesh's demand-driven data, so
+    geometry fetched before the call (``C()``, ``V()``, ...) must be
+    fetched again. With ``read_from_disk`` the mesh is not touched.
 
     Parameters
     ----------
-    runtime : Time
-        OpenFOAM Time object for the case. Without ``overwrite`` it
-        is advanced by one time step.
+    mesh : fvMesh
+        The mesh to split, e.g. the one ``generate_snappy_hex_mesh``
+        left. Without ``overwrite`` its Time is advanced by one
+        time step.
     overwrite : bool, optional
         Write the regions to the mesh's instance (default: True).
     interface_patch_type : str, optional
         ``"mappedWall"`` (default, as the utility) or ``"wall"``:
         plain walls without mapped (sample) information.
+    read_from_disk : bool, optional
+        Split the mesh and fields as written on disk (re-read for
+        ``mesh.time()`` and the region of ``mesh``) instead of
+        ``mesh`` (default: False).
     verbose : bool, optional
         Print the utility's output (default: False).
 

@@ -26,12 +26,17 @@
 * add `meshing.scale_surface(input_path, output_path, scale)`, the
   `surfaceTransformPoints -scale` of OpenFOAM: one factor or three (x, y, z);
   the STL solid names are kept
-* add `meshing.split_mesh_regions(runtime, overwrite=True,
-  interface_patch_type="mappedWall", verbose=False)`, a port of
-  `splitMeshRegions -cellZonesOnly [-overwrite]`: writes one region per
-  cellZone to constant/<zone>/polyMesh with its fields, and returns each
+* add `meshing.split_mesh_regions(mesh, overwrite=True,
+  interface_patch_type="mappedWall", read_from_disk=False, verbose=False)`,
+  a port of `splitMeshRegions -cellZonesOnly [-overwrite]`: writes one region
+  per cellZone to constant/<zone>/polyMesh with its fields, and returns each
   region's name and mesh statistics; `interface_patch_type="wall"` writes the
   `<a>_to_<b>` interface patches as plain walls without mapped information
+* `split_mesh_regions` splits the given fvMesh in memory, with its registered
+  fields as they are plus the unregistered fields of the time directory; the
+  mesh keeps its patches (the interface patches are removed again) but its
+  demand-driven geometry is cleared; `read_from_disk=True` splits the mesh
+  and fields on disk instead and leaves the mesh untouched
 
 ## [0.7.2]
 
