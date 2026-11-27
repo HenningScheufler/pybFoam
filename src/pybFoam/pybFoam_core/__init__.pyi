@@ -332,8 +332,10 @@ class polyPatch:
     def faceCentres(self) -> NDArray[numpy.float64]:
         """The patch's face centres, shape (size(), 3)"""
 
-def createMesh(time: Time, autoWrite: bool = False) -> fvMesh:
-    """Create a mesh from a Time object"""
+def createMesh(time: Time, autoWrite: bool = False, region: str = 'region0') -> fvMesh:
+    """
+    Create the mesh of region `region` (constant/<region>/polyMesh; fields in <time>/<region>/, fvSchemes and fvSolution in system/<region>/) from a Time object
+    """
 
 class fvBoundaryMesh:
     def size(self) -> int: ...
@@ -358,7 +360,7 @@ class fvPatch:
     def coupled(self) -> bool: ...
 
 class fvMesh:
-    def __init__(self, time: Time, autoWrite: bool = False) -> None: ...
+    def __init__(self, time: Time, autoWrite: bool = False, region: str = 'region0') -> None: ...
 
     @staticmethod
     def fromPolyMesh(polyMesh: polyMesh, autoWrite: bool = False) -> fvMesh:

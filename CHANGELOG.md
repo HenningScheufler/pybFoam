@@ -17,6 +17,13 @@
   `getOrDefault[T]` address that regex entry itself
 * type stubs: `get[T]` returns `T` and `getOrDefault[T](key, default)` returns
   `T | type(default)` for mypy
+## [0.7.3]
+
+* add a `region` keyword to `createMesh(time, ...)` and `fvMesh(time, ...)`
+  (default `"region0"`): opens constant/<region>/polyMesh as OpenFOAM's
+  createNamedMesh.H does; the region's fields are read from and written to
+  <time>/<region>/, and its fvSchemes/fvSolution come from system/<region>/
+
 ## [0.7.2]
 
 * add `polyPatch.localPoints()`, `meshPoints()` and `faceCentres()` as numpy

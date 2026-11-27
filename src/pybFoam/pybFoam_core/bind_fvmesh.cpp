@@ -40,12 +40,14 @@ License
 namespace Foam
 {
 
-    fvMesh *createMesh(const Time &time, bool autoWrite)
+    // The mesh of region `region` (constant/<region>/polyMesh), as
+    // createNamedMesh.H builds it; polyMesh::defaultRegion is constant/polyMesh.
+    fvMesh *createMesh(const Time &time, bool autoWrite, const word &region)
     {
         fvMesh *mesh(
             new fvMesh(
                 IOobject(
-                    "region0",
+                    region,
                     time.timeName(),
                     time,
                     IOobject::MUST_READ),
@@ -94,12 +96,15 @@ void bindFvMesh(nanobind::module_ &m)
     namespace nb = nanobind;
 
     m.def("createMesh",
-        [](const Foam::Time& time, bool autoWrite) {
-            return Foam::createMesh(time, autoWrite);
+        [](const Foam::Time& time, bool autoWrite, const std::string& region) {
+            return Foam::createMesh(time, autoWrite, Foam::word(region));
         },
         nb::arg("time"), nb::arg("autoWrite") = false,
+        nb::arg("region") = std::string(Foam::polyMesh::defaultRegion),
         nb::rv_policy::take_ownership,
-        "Create a mesh from a Time object");
+        "Create the mesh of region `region` (constant/<region>/polyMesh; "
+        "fields in <time>/<region>/, fvSchemes and fvSolution in "
+        "system/<region>/) from a Time object");
 
     nb::class_<Foam::fvBoundaryMesh>(m, "fvBoundaryMesh")
         .def("size", [](const Foam::fvBoundaryMesh& self) { return self.size(); })
@@ -125,10 +130,11 @@ void bindFvMesh(nanobind::module_ &m)
         .def("coupled", [](const Foam::fvPatch& self) { return self.coupled(); });
 
     nb::class_<Foam::fvMesh>(m, "fvMesh")
-        .def("__init__", [](Foam::fvMesh* self, const Foam::Time& time, bool autoWrite) {
+        .def("__init__", [](Foam::fvMesh* self, const Foam::Time& time, bool autoWrite,
+                            const std::string& region) {
              new (self) Foam::fvMesh(
                 IOobject(
-                    "region0",
+                    Foam::word(region),
                     time.timeName(),
                     time,
                     IOobject::MUST_READ),
@@ -138,7 +144,8 @@ void bindFvMesh(nanobind::module_ &m)
              {
                  self->write();
              }
-        }, nb::arg("time"), nb::arg("autoWrite") = false)
+        }, nb::arg("time"), nb::arg("autoWrite") = false,
+           nb::arg("region") = std::string(Foam::polyMesh::defaultRegion))
         .def_static("fromPolyMesh",
             [](Foam::polyMesh& polyMesh, bool autoWrite) {
                 return Foam::createMeshFromPolyMesh(polyMesh, autoWrite);

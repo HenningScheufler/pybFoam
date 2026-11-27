@@ -41,7 +41,12 @@ Author
 
 namespace Foam
 {
-    fvMesh* createMesh(const Time& time, bool autoWrite = false);
+    fvMesh* createMesh
+    (
+        const Time& time,
+        bool autoWrite = false,
+        const word& region = polyMesh::defaultRegion
+    );
 
     fvMesh* createMeshFromPolyMesh(polyMesh& polyMeshRef, bool autoWrite = false);
 }
