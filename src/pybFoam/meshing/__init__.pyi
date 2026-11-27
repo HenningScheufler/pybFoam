@@ -1,6 +1,7 @@
 """OpenFOAM mesh checking and validation utilities"""
 
 import typing
+from collections.abc import Sequence
 from typing import overload
 
 import pybFoam.pybFoam_core
@@ -70,3 +71,28 @@ def checkMesh(mesh: pybFoam.pybFoam_core.fvMesh, check_topology: bool = True, al
 
 def generate_snappy_hex_mesh(mesh: pybFoam.pybFoam_core.fvMesh, dict: pybFoam.pybFoam_core.dictionary, overwrite: bool = True, verbose: bool = True) -> None:
     """Run snappyHexMesh on an existing mesh"""
+
+def scale_surface(input_path: str, output_path: str, scale: float | Sequence[float]) -> None:
+    """
+    Scale a surface file, as ``surfaceTransformPoints -scale``.
+
+    Parameters
+    ----------
+    input_path : str
+        Surface to read (any format OpenFOAM's meshedSurface reads,
+        e.g. .stl, .obj, .vtk).
+    output_path : str
+        Surface to write; the format follows the extension. Its
+        directory is created if missing.
+    scale : float or list of float
+        One factor for all axes, or three factors (x, y, z).
+
+    The surface zones (STL solid names) are kept.
+
+    Raises
+    ------
+    ValueError
+        If ``scale`` is a list without three entries.
+    RuntimeError
+        If the surface cannot be read or written.
+    """

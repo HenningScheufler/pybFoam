@@ -22,6 +22,7 @@ License
 #include "bind_blockmesh.hpp"
 #include "bind_checkmesh.hpp"
 #include "bind_snappy.hpp"
+#include "bind_scale_surface.hpp"
 
 namespace nb = nanobind;
 
@@ -32,7 +33,8 @@ NB_MODULE(meshing, m)
         OpenFOAM Meshing Python Bindings
 
         This module provides Python interfaces to OpenFOAM meshing
-        utilities including blockMesh, checkMesh and snappyHexMesh.
+        utilities including blockMesh, checkMesh, snappyHexMesh
+        and surface scaling.
     )pbdoc";
 
     // Add blockMesh bindings
@@ -43,6 +45,9 @@ NB_MODULE(meshing, m)
 
     // Add snappyHexMesh bindings
     Foam::addSnappyBindings(m);
+
+    // Add surface scaling (surfaceTransformPoints -scale) bindings
+    Foam::addScaleSurfaceBindings(m);
 }
 
 

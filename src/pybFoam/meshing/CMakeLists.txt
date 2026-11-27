@@ -9,6 +9,7 @@ set(MESHING_SOURCES
     mesh_generation.C
     bind_checkmesh.cpp
     bind_snappy.cpp
+    bind_scale_surface.cpp
     ${CHECKMESH_DIR}/checkGeometry.C
     ${CHECKMESH_DIR}/checkTopology.C
     ${CHECKMESH_DIR}/checkTools.C
@@ -20,6 +21,7 @@ set(MESHING_HEADERS
     bind_blockmesh.hpp
     bind_checkmesh.hpp
     bind_snappy.hpp
+    bind_scale_surface.hpp
     mesh_utils.H
 )
 

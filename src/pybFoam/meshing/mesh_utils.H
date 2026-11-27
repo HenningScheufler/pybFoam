@@ -36,6 +36,7 @@ Description
 #include "polyMesh.H"
 #include "Time.H"
 #include "argList.H"
+#include "error.H"
 
 namespace nb = nanobind;
 
@@ -72,6 +73,33 @@ private:
 
     // No private static data needed
 
+};
+
+
+/*---------------------------------------------------------------------------*\
+                    Class FatalErrorsThrow Declaration
+\*---------------------------------------------------------------------------*/
+
+//- Make FatalError and FatalIOError throw Foam::error (instead of exiting
+//  the Python process) while in scope; restores the previous state.
+class FatalErrorsThrow
+{
+    bool oldError_;
+    bool oldIOError_;
+
+public:
+
+    FatalErrorsThrow()
+    :
+        oldError_(FatalError.throwing(true)),
+        oldIOError_(FatalIOError.throwing(true))
+    {}
+
+    ~FatalErrorsThrow()
+    {
+        FatalError.throwing(oldError_);
+        FatalIOError.throwing(oldIOError_);
+    }
 };
 
 

@@ -23,6 +23,9 @@
   (default `"region0"`): opens constant/<region>/polyMesh as OpenFOAM's
   createNamedMesh.H does; the region's fields are read from and written to
   <time>/<region>/, and its fvSchemes/fvSolution come from system/<region>/
+* add `meshing.scale_surface(input_path, output_path, scale)`, the
+  `surfaceTransformPoints -scale` of OpenFOAM: one factor or three (x, y, z);
+  the STL solid names are kept
 
 ## [0.7.2]
 
