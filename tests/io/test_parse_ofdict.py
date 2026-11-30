@@ -49,9 +49,9 @@ def test_parse_ofdict(change_test_dir: Any) -> None:
 
     # fields (now using proxy get interface)
     assert d.get[pybFoam.wordList]("wordList").list() == ["word1", "word2"]
-    assert (d.get[pybFoam.scalarField]("scalarField") == np.ones(2)).all()
-    assert (d.get[pybFoam.vectorField]("vectorField") == np.ones([2, 3])).all()
-    assert (d.get[pybFoam.tensorField]("tensorField") == np.ones([2, 9])).all()
+    assert np.all(d.get[pybFoam.scalarField]("scalarField") == np.ones(2))
+    assert np.all(d.get[pybFoam.vectorField]("vectorField") == np.ones([2, 3]))
+    assert np.all(d.get[pybFoam.tensorField]("tensorField") == np.ones([2, 9]))
 
     subDict = d.subDict("subDict")
     assert subDict.get[Word]("word2") == "word2"

@@ -50,6 +50,16 @@ class dictionary:
 
     def subDict(self, arg: str, /) -> dictionary: ...
 
+    def entryType(self, key: str) -> typing.Literal["dict", "label", "scalar", "bool", "word", "string", "list"]:
+        """
+        The kind of an entry: 'dict', 'label', 'scalar', 'bool', 'word', 'string' or 'list'
+        """
+
+    def isPattern(self, key: str) -> bool:
+        """
+        Whether the entry stored under key, spelled as toc() spells it, is a regex key
+        """
+
     def subDictOrAdd(self, arg: str, /) -> dictionary: ...
 
     def remove(self, arg: str, /) -> bool: ...
@@ -146,11 +156,18 @@ class dictionary:
     @property
     def getOrDefault(self) -> DictionaryGetOrDefaultProxy: ...
 
+_T = typing.TypeVar("_T")
+_T_co = typing.TypeVar("_T_co", covariant=True)
+_D = typing.TypeVar("_D")
+
+class _GetOrDefault(typing.Protocol[_T_co]):
+    def __call__(self, key: str, default_value: _D) -> _T_co | _D: ...
+
 class DictionaryGetProxy:
-    def __getitem__(self, arg: object, /) -> typing.Callable[..., typing.Any]: ...
+    def __getitem__(self, arg: type[_T], /) -> typing.Callable[[str], _T]: ...
 
 class DictionaryGetOrDefaultProxy:
-    def __getitem__(self, arg: object, /) -> typing.Callable[..., typing.Any]: ...
+    def __getitem__(self, arg: type[_T], /) -> _GetOrDefault[_T]: ...
 
 def selectTimes(arg0: Time, arg1: Sequence[str], /) -> instantList: ...
 

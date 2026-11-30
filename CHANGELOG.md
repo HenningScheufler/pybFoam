@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.8.0]
+
+* add `dictionary.entryType(key)`: the kind of an entry from its tokens,
+  `"dict"`, `"label"`, `"scalar"`, `"bool"`, `"word"`, `"string"` or `"list"`
+  (several tokens, e.g. `Gauss linear` or `(0 0 1)`); Switch words such as
+  `yes` are `"word"`
+* add `dictionary.isPattern(key)`: whether the entry stored under `key`, spelled
+  as `toc()` spells it, is a regex key such as `"(U|k|epsilon)"`
+* `get[T]`, `getOrDefault[T]` and the `get_*` readers raise `TypeError` for an
+  entry of the wrong type instead of exiting the process with a FatalIOError;
+  `get[str]` on a sub-dictionary and `subDict` on a stream entry raise
+  `TypeError`, and `subDict` on a missing key raises `KeyError`
+* `set`/`add` with a quoted key (`'"(U|k)"'`) add a regex key, as in a
+  dictionary file
+* type stubs: `get[T]` returns `T` and `getOrDefault[T](key, default)` returns
+  `T | type(default)` for mypy
+
 ## [0.7.1]
 
 * add `fvMesh.points()`
