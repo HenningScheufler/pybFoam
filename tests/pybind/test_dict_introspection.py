@@ -94,6 +94,22 @@ def test_set_with_quoted_key_adds_regex_key() -> None:
     assert d.get[str]("b") == "x"
 
 
+def test_quoted_key_addresses_regex_entry(d: dictionary) -> None:
+    solvers = d.subDict("solvers")
+    assert solvers.found('"(U|k|epsilon)"')
+    assert solvers.isDict('"(U|k|epsilon)"')
+    assert solvers.entryType('"(U|k|epsilon)"') == "dict"
+    assert solvers.subDict('"(U|k|epsilon)"').get[str]("solver") == "smoothSolver"
+    assert not solvers.found('"p"')
+
+
+def test_quoted_key_reads_regex_stream_entry() -> None:
+    d = dictionary()
+    d.set('"(a|b)"', 2.0)
+    assert d.get[float]('"(a|b)"') == 2.0
+    assert d.getOrDefault[float]('"(c|d)"', 1.0) == 1.0
+
+
 @pytest.mark.parametrize(
     ("key", "typ"),
     [("solver", int), ("solver", float), ("solver", bool), ("scheme", Word)],

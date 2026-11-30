@@ -12,8 +12,9 @@
   entry of the wrong type instead of exiting the process with a FatalIOError;
   `get[str]` on a sub-dictionary and `subDict` on a stream entry raise
   `TypeError`, and `subDict` on a missing key raises `KeyError`
-* `set`/`add` with a quoted key (`'"(U|k)"'`) add a regex key, as in a
-  dictionary file
+* a quoted key (`'"(U|k)"'`) is a regex key, as in a dictionary file: `set`/`add`
+  add one, and `found`, `isDict`, `subDict`, `entryType`, `get[T]` and
+  `getOrDefault[T]` address that regex entry itself
 * type stubs: `get[T]` returns `T` and `getOrDefault[T](key, default)` returns
   `T | type(default)` for mypy
 

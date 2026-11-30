@@ -45,14 +45,32 @@ namespace Foam
         return dict;
     }
 
+    bool isQuoted(const std::string &key)
+    {
+        return key.size() > 1 && key.front() == '"' && key.back() == '"';
+    }
+
     // A quoted key ("(U|k|epsilon)") is a regex key, as in a dictionary file
     keyType toKeyType(const std::string &key)
     {
-        if (key.size() > 1 && key.front() == '"' && key.back() == '"')
+        if (isQuoted(key))
         {
             return keyType(key.substr(1, key.size() - 2), keyType::REGEX);
         }
         return keyType(word(key));
+    }
+
+    // The entry for key, or nullptr: a quoted key is the regex entry itself, as written in a
+    // file; any other key matches as in dictionary::findEntry (literal, then regex keys)
+    const entry *lookup(const dictionary &dict, const std::string &key)
+    {
+        if (isQuoted(key))
+        {
+            const entry *e =
+                dict.findEntry(word(key.substr(1, key.size() - 2), false), keyType::LITERAL);
+            return (e && e->keyword().isPattern()) ? e : nullptr;
+        }
+        return dict.findEntry(word(key));
     }
 
     // Makes FatalError and FatalIOError throw instead of exiting, while in scope
@@ -80,7 +98,7 @@ namespace Foam
     template <class Type>
     Type readEntry(const dictionary &dict, const std::string &key, const std::string &typeName)
     {
-        const entry *e = dict.findEntry(word(key));
+        const entry *e = lookup(dict, key);
         if (!e)
         {
             throw nb::key_error(("Key '" + key + "' not found in dictionary").c_str());
@@ -133,7 +151,7 @@ namespace Foam
     // "string", or "list" for anything that is not a single such token
     std::string entryType(const dictionary &dict, const std::string &key)
     {
-        const entry *e = dict.findEntry(word(key));
+        const entry *e = lookup(dict, key);
         if (!e)
         {
             throw nb::key_error(("Key '" + key + "' not found in dictionary").c_str());
@@ -255,7 +273,7 @@ public:
 
             nb::object operator()(const std::string &key) const
             {
-                if (!dict.found(key))
+                if (!Foam::lookup(dict, key))
                 {
                     throw nb::key_error(("Key '" + key + "' not found in dictionary").c_str());
                 }
@@ -300,7 +318,7 @@ public:
 
             nb::object operator()(const std::string &key, nb::object default_value) const
             {
-                if (!dict.found(key))
+                if (!Foam::lookup(dict, key))
                 {
                     return default_value;
                 }
@@ -334,17 +352,21 @@ void bindDict(nanobind::module_ &m)
         .def("toc", &Foam::dictionary::toc)
         .def("clear", &Foam::dictionary::clear)
         .def("found", [](const Foam::dictionary &self, const std::string key)
-             { return self.found(Foam::word(key)); })
+             { return Foam::lookup(self, key) != nullptr; })
         .def("isDict", [](const Foam::dictionary &self, const std::string key)
-             { return self.isDict(Foam::word(key)); })
+             {
+                 const Foam::entry *e = Foam::lookup(self, key);
+                 return e && e->isDict();
+             })
         .def("subDict", [](Foam::dictionary &self, const std::string key)
              {
                  // subDict() aborts on a stream entry, which no error mode can catch
-                 if (!self.found(Foam::word(key)))
+                 const Foam::entry *e = Foam::lookup(self, key);
+                 if (!e)
                      throw nb::key_error(("Key '" + key + "' not found in dictionary").c_str());
-                 if (!self.isDict(Foam::word(key)))
+                 if (!e->isDict())
                      throw nb::type_error(("Entry '" + key + "' is not a sub-dictionary").c_str());
-                 return static_cast<Foam::dictionary *>(&self.subDict(Foam::word(key)));
+                 return const_cast<Foam::dictionary *>(&e->dict());
              },
              nb::rv_policy::reference_internal)
         .def("entryType", &Foam::entryType, nb::arg("key"),
@@ -419,7 +441,7 @@ void bindDict(nanobind::module_ &m)
     // Register types for get directly
     DictionaryGetProxy::type_registry()["str"] = [](Foam::dictionary &d, const std::string &key)
     {
-        auto *entry = d.findEntry(Foam::word(key));
+        auto *entry = Foam::lookup(d, key);
         if (entry->isDict())
         {
             throw nb::type_error(("Entry '" + key + "' is a sub-dictionary, not a str").c_str());
