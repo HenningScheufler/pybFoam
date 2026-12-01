@@ -1,45 +1,37 @@
-from pathlib import Path
-
 import pytest
 
-from pybFoam import Word, dictionary
+from pybFoam import Word, dictionary, vector
 
-DICT_TEXT = """
-FoamFile
-{
-    version     2.0;
-    format      ascii;
-    class       dictionary;
-    object      introspection;
-}
 
-nCorr       2;
-tol         1e-06;
-solver      PCG;
-name        "quoted text";
-switch      no;
-scheme      Gauss linear;
-point       (0 0 0.1);
-nu          [0 2 -1 0 0 0 0] 1e-05;
-solvers
-{
-    p
-    {
-        solver  GAMG;
-    }
-    "(U|k|epsilon)"
-    {
-        solver  smoothSolver;
-    }
-}
-"""
+def entry_text(text: str) -> Word:
+    """A value that dictionary.set stores as the entry text `text`, for entries such as
+    `Gauss linear` (several tokens) or `"quoted text"` (a string) that no typed setter makes.
+    set builds a primitiveEntry by writing the value out and re-reading it as tokens."""
+    return Word(text)
+
+
+def solver_dict(solver: str) -> dictionary:
+    sub = dictionary()
+    sub.set("solver", Word(solver))
+    return sub
 
 
 @pytest.fixture
-def d(tmp_path: Path) -> dictionary:
-    path = tmp_path / "introspection"
-    path.write_text(DICT_TEXT)
-    return dictionary.read(str(path))
+def d() -> dictionary:
+    d = dictionary()
+    d.set("nCorr", 2)
+    d.set("tol", 1e-06)
+    d.set("solver", Word("PCG"))
+    d.set("name", entry_text('"quoted text"'))
+    d.set("switch", Word("no"))
+    d.set("scheme", entry_text("Gauss linear"))
+    d.set("point", vector(0, 0, 0.1))
+    d.set("nu", entry_text("[0 2 -1 0 0 0 0] 1e-05"))
+    solvers = dictionary()
+    solvers.set("p", solver_dict("GAMG"))
+    solvers.set('"(U|k|epsilon)"', solver_dict("smoothSolver"))
+    d.set("solvers", solvers)
+    return d
 
 
 @pytest.mark.parametrize(

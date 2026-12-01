@@ -1,5 +1,4 @@
 import os
-from pathlib import Path
 from typing import Any, Generator
 
 import numpy as np
@@ -27,19 +26,20 @@ def _field(mesh: pybFoam.fvMesh, name: str, patch_types: list[str]) -> pybFoam.v
     return field
 
 
-def _ref_dict(tmp_path: Path, *names: str) -> pybFoam.dictionary:
-    entries = "".join(f"{n}RefCell 5;\n{n}RefValue 3.5;\n" for n in names)
-    path = tmp_path / "refDict"
-    path.write_text(entries)
-    return pybFoam.dictionary.read(str(path))
+def _ref_dict(*names: str) -> pybFoam.dictionary:
+    ref_dict = pybFoam.dictionary()
+    for n in names:
+        ref_dict.set(f"{n}RefCell", 5)
+        ref_dict.set(f"{n}RefValue", 3.5)
+    return ref_dict
 
 
-def test_setRefCellInfo_single_field(change_test_dir: Any, tmp_path: Path) -> None:
+def test_setRefCellInfo_single_field(change_test_dir: Any) -> None:
     time = pybFoam.Time(".", ".")
     mesh = pybFoam.fvMesh(time)
     closed = _field(mesh, "pClosed", CLOSED)
     opened = _field(mesh, "pOpen", OPEN)
-    ref_dict = _ref_dict(tmp_path, "pClosed", "pOpen")
+    ref_dict = _ref_dict("pClosed", "pOpen")
 
     assert pybFoam.setRefCellInfo(closed, ref_dict) == (5, 3.5, True)
     # setRefCell sets the cell to -1 and leaves the value alone when none is needed
@@ -51,13 +51,13 @@ def test_setRefCellInfo_single_field(change_test_dir: Any, tmp_path: Path) -> No
     assert pybFoam.setRefCell(opened, ref_dict, False) == (-1, 0.0)
 
 
-def test_setRefCellInfo_two_fields(change_test_dir: Any, tmp_path: Path) -> None:
+def test_setRefCellInfo_two_fields(change_test_dir: Any) -> None:
     # The second field (p_rgh in interFoam) decides; the keys come from the first.
     time = pybFoam.Time(".", ".")
     mesh = pybFoam.fvMesh(time)
     closed = _field(mesh, "pClosed", CLOSED)
     opened = _field(mesh, "pOpen", OPEN)
-    ref_dict = _ref_dict(tmp_path, "pOpen")
+    ref_dict = _ref_dict("pOpen")
 
     assert pybFoam.setRefCellInfo(opened, closed, ref_dict) == (5, 3.5, True)
     assert pybFoam.setRefCellInfo(closed, opened, ref_dict) == (-1, 0.0, False)
