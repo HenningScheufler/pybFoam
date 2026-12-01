@@ -478,8 +478,10 @@ void gatherInterfaceSizes(EdgeMap<Map<label>>& regionsToSize)
 
     if (!UPstream::master())
     {
-        // send to master
-        OPstream::send(regionsToSize, UPstream::masterNo());
+        // send to master. The stream form, not OPstream::send, which
+        // OpenFOAM v2312 does not have
+        OPstream toMaster(UPstream::commsTypes::scheduled, UPstream::masterNo());
+        toMaster << regionsToSize;
         return;
     }
 
@@ -487,7 +489,10 @@ void gatherInterfaceSizes(EdgeMap<Map<label>>& regionsToSize)
     for (const int proci : UPstream::subProcs())
     {
         EdgeMap<Map<label>> slaveSizes;
-        IPstream::recv(slaveSizes, proci);
+        {
+            IPstream fromSlave(UPstream::commsTypes::scheduled, proci);
+            fromSlave >> slaveSizes;
+        }
 
         forAllConstIters(slaveSizes, slaveIter)
         {
