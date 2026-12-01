@@ -24,12 +24,43 @@ License
 namespace Foam
 {
 
+// A == B: OpenFOAM's equation operator. Builds the matrix of A - B (the
+// right-hand side moves into the source), as in
+//     solve(fvm::ddt(U) + fvm::div(phi, U) == -fvc::grad(p))
+// The left side is fvMatrix or tmp<fvMatrix>, the right side a matrix, a
+// vol field, a tmp vol field or a uniform dimensioned value; every overload
+// returns a new tmp_fvMatrix. A tmp operand is consumed, as with + and -.
+// is_operator: any other right-hand side gives NotImplemented.
+template<class Type, class Lhs, class Cls>
+void add_fvMatrix_eq(Cls& cls)
+{
+    using VF = GeometricField<Type, fvPatchField, volMesh>;
+    const char* doc =
+        "Equation operator (OpenFOAM's ==): the matrix of lhs - rhs, the rhs "
+        "moved into the source; returns a new tmp matrix.";
+
+    cls
+        .def("__eq__", [](const Lhs& A, const fvMatrix<Type>& B)
+            { return A == B; }, nb::is_operator(), nb::arg("other"), doc)
+        .def("__eq__", [](const Lhs& A, const tmp<fvMatrix<Type>>& B)
+            { return A == B; }, nb::is_operator(), nb::arg("other"), doc)
+        .def("__eq__", [](const Lhs& A, const VF& su)
+            { return A == su.internalField(); },
+            nb::is_operator(), nb::arg("other"), doc)
+        .def("__eq__", [](const Lhs& A, const tmp<VF>& tsu)
+            { return A == tsu; }, nb::is_operator(), nb::arg("other"), doc)
+        .def("__eq__", [](const Lhs& A, const dimensioned<Type>& su)
+            { return A == su; }, nb::is_operator(), nb::arg("other"), doc);
+}
+
+
 template<class Type>
 nb::class_< fvMatrix<Type>>
 declare_fvMatrix(nb::module_ &m, std::string className)
 {
     std::string tmp_fvMatrixClass = "tmp_" + className;
-    nb::class_< tmp<fvMatrix<Type>>>(m, tmp_fvMatrixClass.c_str())
+    auto tmpFvMatrixClass = nb::class_< tmp<fvMatrix<Type>>>(m, tmp_fvMatrixClass.c_str());
+    tmpFvMatrixClass
         .def("__add__", []
         (
             const tmp<fvMatrix<Type>>& rhs,
@@ -79,8 +110,7 @@ declare_fvMatrix(nb::module_ &m, std::string className)
             return rhs - lhs;
         })
         ;
-
-    ;
+    add_fvMatrix_eq<Type, tmp<fvMatrix<Type>>>(tmpFvMatrixClass);
 
     auto fvMatrixClass = nb::class_<fvMatrix<Type>>(m, className.c_str())
         .def(nb::init<const fvMatrix<Type>&>())
@@ -160,6 +190,8 @@ declare_fvMatrix(nb::module_ &m, std::string className)
             return rhs - lhs;
         })
         ;
+
+    add_fvMatrix_eq<Type, fvMatrix<Type>>(fvMatrixClass);
 
     return fvMatrixClass;
 
