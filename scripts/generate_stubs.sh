@@ -1,6 +1,8 @@
 #!/bin/bash
 # Generate type stubs for pybFoam after installation
 # Usage: ./scripts/generate_stubs.sh
+# Runs with --no-sync: the stubs describe the pybFoam build installed in the
+# project env (pip install -e .), not a wheel uv would re-sync from its cache.
 
 set -e
 
@@ -19,7 +21,7 @@ echo "==================================="
 echo ""
 
 # Check if pybFoam is installed
-if ! uv run python -c "import pybFoam" 2>/dev/null; then
+if ! uv run --no-sync python -c "import pybFoam" 2>/dev/null; then
     echo "Error: pybFoam is not installed!"
     echo "Please install first: uv pip install -e .[all]"
     exit 1
@@ -31,7 +33,7 @@ echo ""
 # Generate stubs using nanobind's built-in stubgen
 echo "Generating stubs..."
 rm -rf "$STUBS_DIR"
-uv run python -m nanobind.stubgen -m pybFoam -r -O "$STUBS_DIR" -M "$STUBS_DIR/py.typed"
+uv run --no-sync python -m nanobind.stubgen -m pybFoam -r -O "$STUBS_DIR" -M "$STUBS_DIR/py.typed"
 
 if [ ! -f "$STUBS_DIR/__init__.pyi" ]; then
     echo "Error: Stub generation failed!"
@@ -43,7 +45,7 @@ echo ""
 
 # Clean stubs
 echo "Cleaning stubs..."
-uv run python "$SCRIPT_DIR/clean_stubs.py"
+uv run --no-sync python "$SCRIPT_DIR/clean_stubs.py"
 echo "✓ Stubs cleaned"
 echo ""
 
@@ -74,10 +76,10 @@ echo ""
 
 # Verify with mypy
 echo "Verifying stubs with mypy..."
-if uv run mypy --version >/dev/null 2>&1; then
+if uv run --no-sync mypy --version >/dev/null 2>&1; then
     echo ""
     echo "Running mypy on pybFoam..."
-    uv run mypy "$SRC_DIR" --show-error-codes || true
+    uv run --no-sync mypy "$SRC_DIR" --show-error-codes || true
     echo ""
 else
     echo "Warning: mypy not installed, skipping verification"

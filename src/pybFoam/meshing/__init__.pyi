@@ -38,32 +38,28 @@ def generate_blockmesh(runtime: pybFoam.pybFoam_core.Time, blockmesh_dict: pybFo
     """
 
 @overload
-def printMeshStats(mesh: pybFoam.pybFoam_core.polyMesh, all_topology: bool = False) -> dict[str, typing.Any]:
-    """Print mesh statistics and return as dictionary"""
+def printMeshStats(mesh: pybFoam.pybFoam_core.polyMesh, all_topology: bool = False) -> dict[str, typing.Any]: ...
 
 @overload
 def printMeshStats(mesh: pybFoam.pybFoam_core.fvMesh, all_topology: bool = False) -> dict[str, typing.Any]:
     """Print mesh statistics and return as dictionary"""
 
 @overload
-def checkTopology(mesh: pybFoam.pybFoam_core.polyMesh, all_topology: bool = False, all_geometry: bool = False) -> dict[str, typing.Any]:
-    """Check mesh topology and return dictionary with results"""
+def checkTopology(mesh: pybFoam.pybFoam_core.polyMesh, all_topology: bool = False, all_geometry: bool = False) -> dict[str, typing.Any]: ...
 
 @overload
 def checkTopology(mesh: pybFoam.pybFoam_core.fvMesh, all_topology: bool = False, all_geometry: bool = False) -> dict[str, typing.Any]:
     """Check mesh topology and return dictionary with results"""
 
 @overload
-def checkGeometry(mesh: pybFoam.pybFoam_core.polyMesh, all_geometry: bool = False) -> dict[str, typing.Any]:
-    """Check mesh geometry and return dictionary with results"""
+def checkGeometry(mesh: pybFoam.pybFoam_core.polyMesh, all_geometry: bool = False) -> dict[str, typing.Any]: ...
 
 @overload
 def checkGeometry(mesh: pybFoam.pybFoam_core.fvMesh, all_geometry: bool = False) -> dict[str, typing.Any]:
     """Check mesh geometry and return dictionary with results"""
 
 @overload
-def checkMesh(mesh: pybFoam.pybFoam_core.polyMesh, check_topology: bool = True, all_topology: bool = False, all_geometry: bool = False, check_quality: bool = False) -> dict[str, typing.Any]:
-    """Run complete mesh check and return dictionary with detailed results"""
+def checkMesh(mesh: pybFoam.pybFoam_core.polyMesh, check_topology: bool = True, all_topology: bool = False, all_geometry: bool = False, check_quality: bool = False) -> dict[str, typing.Any]: ...
 
 @overload
 def checkMesh(mesh: pybFoam.pybFoam_core.fvMesh, check_topology: bool = True, all_topology: bool = False, all_geometry: bool = False, check_quality: bool = False) -> dict[str, typing.Any]:

@@ -1,4 +1,4 @@
-from . import (
+from pybFoam import (
     examples as examples,
     fvc as fvc,
     fvm as fvm,
@@ -10,19 +10,14 @@ from . import (
     thermo as thermo,
     turbulence as turbulence
 )
-from .pybFoam_core import mules as mules
-from .examples import (
+from pybFoam.examples import (
     clone_example as clone_example,
     examples_root as examples_root,
     pyvista_read as pyvista_read
 )
-from .pybFoam_core import (
-    correctUphiBCs as correctUphiBCs,
+from pybFoam.pybFoam_core import (
     DictionaryGetOrDefaultProxy as DictionaryGetOrDefaultProxy,
     DictionaryGetProxy as DictionaryGetProxy,
-    GREAT as GREAT,
-    SMALL as SMALL,
-    VSMALL as VSMALL,
     IOMRFZoneList as IOMRFZoneList,
     IOobject as IOobject,
     Info as Info,
@@ -46,6 +41,7 @@ from .pybFoam_core import (
     computeContinuityErrors as computeContinuityErrors,
     constrainHbyA as constrainHbyA,
     constrainPressure as constrainPressure,
+    correctUphiBCs as correctUphiBCs,
     cos as cos,
     createMesh as createMesh,
     createPhi as createPhi,
@@ -64,10 +60,18 @@ from .pybFoam_core import (
     fileName as fileName,
     fvMesh as fvMesh,
     fvOptions as fvOptions,
+    fvPatchScalarField as fvPatchScalarField,
+    fvPatchSymmTensorField as fvPatchSymmTensorField,
+    fvPatchTensorField as fvPatchTensorField,
+    fvPatchVectorField as fvPatchVectorField,
     fvScalarMatrix as fvScalarMatrix,
     fvSymmTensorMatrix as fvSymmTensorMatrix,
     fvTensorMatrix as fvTensorMatrix,
     fvVectorMatrix as fvVectorMatrix,
+    fvsPatchScalarField as fvsPatchScalarField,
+    fvsPatchSymmTensorField as fvsPatchSymmTensorField,
+    fvsPatchTensorField as fvsPatchTensorField,
+    fvsPatchVectorField as fvsPatchVectorField,
     gMax as gMax,
     gMin as gMin,
     getRefCellValue as getRefCellValue,
@@ -81,11 +85,17 @@ from .pybFoam_core import (
     magSqr as magSqr,
     max as max,
     min as min,
+    mules as mules,
     nearWallDist as nearWallDist,
     nearWallDistNoSearch as nearWallDistNoSearch,
     neg as neg,
     pimpleControl as pimpleControl,
     pisoControl as pisoControl,
+    pointMesh as pointMesh,
+    pointPatchScalarField as pointPatchScalarField,
+    pointPatchVectorField as pointPatchVectorField,
+    pointScalarField as pointScalarField,
+    pointVectorField as pointVectorField,
     polyBoundaryMesh as polyBoundaryMesh,
     polyMesh as polyMesh,
     polyPatch as polyPatch,
@@ -120,6 +130,8 @@ from .pybFoam_core import (
     tmp_fvSymmTensorMatrix as tmp_fvSymmTensorMatrix,
     tmp_fvTensorMatrix as tmp_fvTensorMatrix,
     tmp_fvVectorMatrix as tmp_fvVectorMatrix,
+    tmp_pointScalarField as tmp_pointScalarField,
+    tmp_pointVectorField as tmp_pointVectorField,
     tmp_scalarField as tmp_scalarField,
     tmp_surfaceScalarField as tmp_surfaceScalarField,
     tmp_surfaceSymmTensorField as tmp_surfaceSymmTensorField,
@@ -140,26 +152,17 @@ from .pybFoam_core import (
     volSymmTensorField as volSymmTensorField,
     volTensorField as volTensorField,
     volVectorField as volVectorField,
-    pointMesh as pointMesh,
-    pointScalarField as pointScalarField,
-    pointVectorField as pointVectorField,
-    tmp_pointScalarField as tmp_pointScalarField,
-    tmp_pointVectorField as tmp_pointVectorField,
-    fvPatchScalarField as fvPatchScalarField,
-    fvPatchVectorField as fvPatchVectorField,
-    fvPatchTensorField as fvPatchTensorField,
-    fvPatchSymmTensorField as fvPatchSymmTensorField,
-    fvsPatchScalarField as fvsPatchScalarField,
-    fvsPatchVectorField as fvsPatchVectorField,
-    fvsPatchTensorField as fvsPatchTensorField,
-    fvsPatchSymmTensorField as fvsPatchSymmTensorField,
-    pointPatchScalarField as pointPatchScalarField,
-    pointPatchVectorField as pointPatchVectorField,
     wallDist as wallDist,
     wordList as wordList,
     write as write
 )
 
+
+GREAT: float = 1000000000000000.0
+
+SMALL: float = 1e-15
+
+VSMALL: float = 1e-300
 
 dimAcceleration: pybFoam_core.dimensionSet = ...
 
@@ -195,4 +198,4 @@ dimVelocity: pybFoam_core.dimensionSet = ...
 
 dimViscosity: pybFoam_core.dimensionSet = ...
 
-__all__: list[str] = ['DictionaryGetOrDefaultProxy', 'DictionaryGetProxy', 'Info', 'GREAT', 'SMALL', 'VSMALL', 'IOobject', 'Pstream', 'Time', 'Word', 'argList', 'dictionary', 'entry', 'fileName', 'instant', 'instantList', 'keyType', 'dynamicFvMesh', 'fvMesh', 'polyBoundaryMesh', 'polyMesh', 'polyPatch', 'SolverScalarPerformance', 'SolverSymmTensorPerformance', 'SolverTensorPerformance', 'SolverVectorPerformance', 'SymmTensorInt', 'TensorInt', 'VectorInt', 'boolList', 'labelList', 'wordList', 'symmTensor', 'tensor', 'vector', 'scalarField', 'symmTensorField', 'tensorField', 'vectorField', 'volScalarField', 'volSymmTensorField', 'volTensorField', 'volVectorField', 'surfaceScalarField', 'surfaceSymmTensorField', 'surfaceTensorField', 'surfaceVectorField', 'pointMesh', 'pointScalarField', 'pointVectorField', 'tmp_pointScalarField', 'tmp_pointVectorField', 'fvPatchScalarField', 'fvPatchVectorField', 'fvPatchTensorField', 'fvPatchSymmTensorField', 'fvsPatchScalarField', 'fvsPatchVectorField', 'fvsPatchTensorField', 'fvsPatchSymmTensorField', 'pointPatchScalarField', 'pointPatchVectorField', 'uniformDimensionedScalarField', 'uniformDimensionedVectorField', 'tmp_scalarField', 'tmp_symmTensorField', 'tmp_tensorField', 'tmp_vectorField', 'tmp_volScalarField', 'tmp_volSymmTensorField', 'tmp_volTensorField', 'tmp_volVectorField', 'tmp_surfaceScalarField', 'tmp_surfaceSymmTensorField', 'tmp_surfaceTensorField', 'tmp_surfaceVectorField', 'fvScalarMatrix', 'fvSymmTensorMatrix', 'fvTensorMatrix', 'fvVectorMatrix', 'tmp_fvScalarMatrix', 'tmp_fvSymmTensorMatrix', 'tmp_fvTensorMatrix', 'tmp_fvVectorMatrix', 'dimensionedScalar', 'dimensionedSymmTensor', 'dimensionedTensor', 'dimensionedVector', 'dimensionSet', 'dimAcceleration', 'dimArea', 'dimCurrent', 'dimDensity', 'dimEnergy', 'dimForce', 'dimLength', 'dimless', 'dimLuminousIntensity', 'dimMass', 'dimMoles', 'dimPower', 'dimPressure', 'dimTemperature', 'dimTime', 'dimVelocity', 'dimViscosity', 'pimpleControl', 'pisoControl', 'simpleControl', 'correctUphiBCs', 'IOMRFZoneList', 'adjustPhi', 'bound', 'computeCFLNumber', 'computeContinuityErrors', 'constrainHbyA', 'constrainPressure', 'createMesh', 'createPhi', 'fvOptions', 'mag', 'nearWallDist', 'nearWallDistNoSearch', 'selectTimes', 'getRefCellValue', 'setRefCell', 'setRefCellInfo', 'solve', 'sum', 'wallDist', 'write', 'T', 'dev2', 'devTwoSymm', 'doubleInner', 'cos', 'magSqr', 'max', 'min', 'pow', 'pow3', 'pow6', 'sin', 'skew', 'sqr', 'sqrt', 'symm', 'cbrt', 'cos', 'exp', 'log', 'log10', 'gMax', 'gMin', 'neg', 'pos', 'pos0', 'sign', 'sin', 'tan', 'fvc', 'fvm', 'meshing', 'multiphase', 'mules', 'runTimeTables', 'sampling_bindings', 'thermo', 'turbulence', 'clone_example', 'examples_root', 'pyvista_read', '__version__']
+__all__: list[str] = ['DictionaryGetOrDefaultProxy', 'DictionaryGetProxy', 'Info', 'GREAT', 'SMALL', 'VSMALL', 'IOobject', 'Pstream', 'Time', 'Word', 'argList', 'dictionary', 'entry', 'fileName', 'instant', 'instantList', 'keyType', 'dynamicFvMesh', 'fvMesh', 'polyBoundaryMesh', 'polyMesh', 'polyPatch', 'pointMesh', 'SolverScalarPerformance', 'SolverSymmTensorPerformance', 'SolverTensorPerformance', 'SolverVectorPerformance', 'SymmTensorInt', 'TensorInt', 'VectorInt', 'boolList', 'labelList', 'wordList', 'symmTensor', 'tensor', 'vector', 'scalarField', 'symmTensorField', 'tensorField', 'vectorField', 'volScalarField', 'volSymmTensorField', 'volTensorField', 'volVectorField', 'surfaceScalarField', 'surfaceSymmTensorField', 'surfaceTensorField', 'surfaceVectorField', 'pointScalarField', 'pointVectorField', 'fvPatchScalarField', 'fvPatchVectorField', 'fvPatchTensorField', 'fvPatchSymmTensorField', 'fvsPatchScalarField', 'fvsPatchVectorField', 'fvsPatchTensorField', 'fvsPatchSymmTensorField', 'pointPatchScalarField', 'pointPatchVectorField', 'uniformDimensionedScalarField', 'uniformDimensionedVectorField', 'tmp_scalarField', 'tmp_symmTensorField', 'tmp_tensorField', 'tmp_vectorField', 'tmp_volScalarField', 'tmp_volSymmTensorField', 'tmp_volTensorField', 'tmp_volVectorField', 'tmp_surfaceScalarField', 'tmp_surfaceSymmTensorField', 'tmp_surfaceTensorField', 'tmp_surfaceVectorField', 'tmp_pointScalarField', 'tmp_pointVectorField', 'fvScalarMatrix', 'fvSymmTensorMatrix', 'fvTensorMatrix', 'fvVectorMatrix', 'tmp_fvScalarMatrix', 'tmp_fvSymmTensorMatrix', 'tmp_fvTensorMatrix', 'tmp_fvVectorMatrix', 'dimensionedScalar', 'dimensionedSymmTensor', 'dimensionedTensor', 'dimensionedVector', 'dimensionSet', 'dimAcceleration', 'dimArea', 'dimCurrent', 'dimDensity', 'dimEnergy', 'dimForce', 'dimLength', 'dimless', 'dimLuminousIntensity', 'dimMass', 'dimMoles', 'dimPower', 'dimPressure', 'dimTemperature', 'dimTime', 'dimVelocity', 'dimViscosity', 'pimpleControl', 'pisoControl', 'simpleControl', 'correctUphiBCs', 'IOMRFZoneList', 'adjustPhi', 'bound', 'computeCFLNumber', 'computeContinuityErrors', 'constrainHbyA', 'constrainPressure', 'createMesh', 'createPhi', 'fvOptions', 'mag', 'nearWallDist', 'nearWallDistNoSearch', 'getRefCellValue', 'selectTimes', 'setRefCell', 'setRefCellInfo', 'solve', 'sum', 'wallDist', 'write', 'T', 'dev2', 'devTwoSymm', 'doubleInner', 'cos', 'magSqr', 'max', 'min', 'pow', 'pow3', 'pow6', 'sin', 'skew', 'sqr', 'sqrt', 'symm', 'cbrt', 'cos', 'exp', 'log', 'log10', 'gMax', 'gMin', 'neg', 'pos', 'pos0', 'sign', 'sin', 'tan', 'fvc', 'fvm', 'meshing', 'multiphase', 'mules', 'runTimeTables', 'sampling_bindings', 'thermo', 'turbulence', 'clone_example', 'examples_root', 'pyvista_read', '__version__']

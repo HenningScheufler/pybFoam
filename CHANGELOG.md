@@ -17,6 +17,16 @@
   `getOrDefault[T]` address that regex entry itself
 * type stubs: `get[T]` returns `T` and `getOrDefault[T](key, default)` returns
   `T | type(default)` for mypy
+* add `fvMatrix == rhs` (and on `tmp_fvMatrix`), OpenFOAM's equation operator:
+  the matrix of lhs - rhs with the right-hand side moved into the source, for a
+  matrix, a vol field, a tmp vol field or a dimensioned value on the right, as in
+  `solve(fvm.ddt(U) + fvm.div(phi, U) == -fvc.grad(p))`; a tmp operand is
+  consumed, as with `+` and `-`
+* stubs: `scripts/clean_stubs.py` now applies the hand-written typing itself
+  (generic `get[T]`/`getOrDefault[T]`, `entryType` literals, `read_field`
+  defaults, `# type: ignore[override]` on the `==` operators), so regenerated
+  stubs pass mypy strict; `generate_stubs.sh` runs `uv run --no-sync` so the
+  stubs describe the installed build, not a cached wheel
 
 ## [0.7.3]
 
