@@ -17,6 +17,7 @@
   `getOrDefault[T]` address that regex entry itself
 * type stubs: `get[T]` returns `T` and `getOrDefault[T](key, default)` returns
   `T | type(default)` for mypy
+
 ## [0.7.3]
 
 * add a `region` keyword to `createMesh(time, ...)` and `fvMesh(time, ...)`
