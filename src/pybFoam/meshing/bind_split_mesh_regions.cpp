@@ -36,6 +36,7 @@ Description
 #include <nanobind/stl/string.h>
 
 #include <sstream>
+#include <tuple>
 
 #include "Time.H"
 #include "fvMesh.H"
@@ -62,7 +63,7 @@ namespace Foam
 namespace
 {
 
-// * * * * * * * * * * * * * * Ported functions  * * * * * * * * * * * * * * //
+// * * * * * * * * * * * * * * * * Fields  * * * * * * * * * * * * * * * * * //
 
 // splitMeshRegions.C subsetVolFields / subsetSurfaceFields (one template)
 template<class GeoField>
@@ -112,469 +113,89 @@ void subsetFields
 }
 
 
-// Select all cells not in the region
-labelList getNonRegionCells(const labelList& cellRegion, const label regionI)
+// The field types the utility reads and splits, in the utility's order
+// (all vol fields, then all surface fields). Each step below runs over
+// every type in this order.
+template<class... GeoFields>
+struct GeoFieldTypes
 {
-    DynamicList<label> nonRegionCells(cellRegion.size());
-    forAll(cellRegion, celli)
-    {
-        if (cellRegion[celli] != regionI)
-        {
-            nonRegionCells.append(celli);
-        }
-    }
-    return nonRegionCells.shrink();
-}
+    // Holds the fields read from the time directory. ReadFields registers
+    // them on the mesh, so they must stay alive until the split is done.
+    using Storage = std::tuple<PtrList<GeoFields>...>;
 
-
-void addToInterface
-(
-    const label zoneID,
-    const label ownRegion,
-    const label neiRegion,
-    EdgeMap<Map<label>>& regionsToSize
-)
-{
-    edge interface
+    static void read
     (
-        min(ownRegion, neiRegion),
-        max(ownRegion, neiRegion)
-    );
-
-    auto iter = regionsToSize.find(interface);
-
-    if (iter.good())
+        const fvMesh& mesh,
+        const IOobjectList& objects,
+        Storage& storage
+    )
     {
-        // Check if zone present
-        auto zoneIter = iter().find(zoneID);
-        if (zoneIter.good())
-        {
-            // Found zone. Increment count.
-            ++(*zoneIter);
-        }
-        else
-        {
-            // New or no zone. Insert with count 1.
-            iter().insert(zoneID, 1);
-        }
-    }
-    else
-    {
-        // Create new interface of size 1.
-        regionsToSize(interface).insert(zoneID, 1);
-    }
-}
-
-
-// Get region-region interface name and sizes (without -useFaceZones, so
-// every interface has zoneID -1).
-// Returns interfaces as straight list for looping in identical order.
-void getInterfaceSizes
-(
-    const polyMesh& mesh,
-    const labelList& cellRegion,
-    const wordList& regionNames,
-
-    edgeList& interfaces,
-    List<Pair<word>>& interfaceNames,
-    labelList& interfaceSizes,
-    labelList& faceToInterface
-)
-{
-    const label zoneID = -1;
-
-    // From region-region to faceZone (or -1) to number of faces.
-
-    EdgeMap<Map<label>> regionsToSize;
-
-
-    // Internal faces
-    // ~~~~~~~~~~~~~~
-
-    forAll(mesh.faceNeighbour(), facei)
-    {
-        label ownRegion = cellRegion[mesh.faceOwner()[facei]];
-        label neiRegion = cellRegion[mesh.faceNeighbour()[facei]];
-
-        if (ownRegion != neiRegion)
-        {
-            addToInterface(zoneID, ownRegion, neiRegion, regionsToSize);
-        }
+        (ReadFields(mesh, objects, std::get<PtrList<GeoFields>>(storage)), ...);
     }
 
-    // Boundary faces
-    // ~~~~~~~~~~~~~~
-
-    // Neighbour cellRegion.
-    labelList coupledRegion(mesh.nBoundaryFaces());
-
-    forAll(coupledRegion, i)
-    {
-        label celli = mesh.faceOwner()[i+mesh.nInternalFaces()];
-        coupledRegion[i] = cellRegion[celli];
-    }
-    syncTools::swapBoundaryFaceList(mesh, coupledRegion);
-
-    forAll(coupledRegion, i)
-    {
-        label facei = i+mesh.nInternalFaces();
-        label ownRegion = cellRegion[mesh.faceOwner()[facei]];
-        label neiRegion = coupledRegion[i];
-
-        if (ownRegion != neiRegion)
-        {
-            addToInterface(zoneID, ownRegion, neiRegion, regionsToSize);
-        }
-    }
-
-
-    if (UPstream::parRun())
-    {
-        if (UPstream::master())
-        {
-            // Receive and add to my sizes
-            for (const int proci : UPstream::subProcs())
-            {
-                EdgeMap<Map<label>> slaveSizes;
-                IPstream::recv(slaveSizes, proci);
-
-                forAllConstIters(slaveSizes, slaveIter)
-                {
-                    const Map<label>& slaveInfo = *slaveIter;
-
-                    auto masterIter = regionsToSize.find(slaveIter.key());
-
-                    if (masterIter.good())
-                    {
-                        // Same inter-region
-                        Map<label>& masterInfo = *masterIter;
-
-                        forAllConstIters(slaveInfo, iter)
-                        {
-                            const label zoneID = iter.key();
-                            const label slaveSize = iter.val();
-
-                            auto zoneIter = masterInfo.find(zoneID);
-                            if (zoneIter.good())
-                            {
-                                *zoneIter += slaveSize;
-                            }
-                            else
-                            {
-                                masterInfo.insert(zoneID, slaveSize);
-                            }
-                        }
-                    }
-                    else
-                    {
-                        regionsToSize.insert(slaveIter.key(), slaveInfo);
-                    }
-                }
-            }
-        }
-        else
-        {
-            // send to master
-            OPstream::send(regionsToSize, UPstream::masterNo());
-        }
-    }
-
-    // Rework
-
-    Pstream::broadcast(regionsToSize);
-
-
-    // Now we have the global sizes of all inter-regions.
-    // Invert this on master and distribute.
-    label nInterfaces = 0;
-    forAllConstIters(regionsToSize, iter)
-    {
-        const Map<label>& info = iter.val();
-        nInterfaces += info.size();
-    }
-
-    interfaces.setSize(nInterfaces);
-    interfaceNames.setSize(nInterfaces);
-    interfaceSizes.setSize(nInterfaces);
-    EdgeMap<Map<label>> regionsToInterface(nInterfaces);
-
-    nInterfaces = 0;
-    forAllConstIters(regionsToSize, iter)
-    {
-        const edge& e = iter.key();
-        const Map<label>& info = iter.val();
-
-        const word& name0 = regionNames[e[0]];
-        const word& name1 = regionNames[e[1]];
-
-        forAllConstIters(info, infoIter)
-        {
-            interfaces[nInterfaces] = iter.key();
-            interfaceNames[nInterfaces] = Pair<word>
-            (
-                name0 + "_to_" + name1,
-                name1 + "_to_" + name0
-            );
-
-            interfaceSizes[nInterfaces] = infoIter();
-            regionsToInterface(e).insert(infoIter.key(), nInterfaces);
-
-            nInterfaces++;
-        }
-    }
-
-
-    // Consistent interface information for all processors
-    Pstream::broadcasts
+    static void subset
     (
-        UPstream::worldComm,
-        interfaces,
-        interfaceNames,
-        interfaceSizes,
-        regionsToInterface
-    );
-
-    // Mark all inter-region faces.
-    faceToInterface.setSize(mesh.nFaces(), -1);
-
-    forAll(mesh.faceNeighbour(), facei)
+        const fvMesh& mesh,
+        const fvMesh& subMesh,
+        const mapPolyMesh& map,
+        const labelHashSet& addedPatches
+    )
     {
-        label ownRegion = cellRegion[mesh.faceOwner()[facei]];
-        label neiRegion = cellRegion[mesh.faceNeighbour()[facei]];
-
-        if (ownRegion != neiRegion)
-        {
-            edge interface
-            (
-                min(ownRegion, neiRegion),
-                max(ownRegion, neiRegion)
-            );
-
-            faceToInterface[facei] = regionsToInterface[interface][zoneID];
-        }
-    }
-    forAll(coupledRegion, i)
-    {
-        label facei = i+mesh.nInternalFaces();
-        label ownRegion = cellRegion[mesh.faceOwner()[facei]];
-        label neiRegion = coupledRegion[i];
-
-        if (ownRegion != neiRegion)
-        {
-            edge interface
-            (
-                min(ownRegion, neiRegion),
-                max(ownRegion, neiRegion)
-            );
-
-            faceToInterface[facei] = regionsToInterface[interface][zoneID];
-        }
-    }
-}
-
-
-// Create mesh for region.
-autoPtr<mapPolyMesh> createRegionMesh
-(
-    const fvMesh& mesh,
-    // Region info
-    const labelList& cellRegion,
-    const label regionI,
-    const word& regionName,
-    // Interface info
-    const labelList& interfacePatches,
-    const labelList& faceToInterface,
-
-    autoPtr<fvMesh>& newMesh
-)
-{
-    // Create dummy system/fv*
-    fvMeshTools::createDummyFvMeshFiles(mesh, regionName, true);
-
-    // Neighbour cellRegion.
-    labelList coupledRegion(mesh.nBoundaryFaces());
-
-    forAll(coupledRegion, i)
-    {
-        label celli = mesh.faceOwner()[i+mesh.nInternalFaces()];
-        coupledRegion[i] = cellRegion[celli];
-    }
-    syncTools::swapBoundaryFaceList(mesh, coupledRegion);
-
-
-    // Topology change container. Start off from existing mesh.
-    polyTopoChange meshMod(mesh);
-
-    // Cell remover engine
-    removeCells cellRemover(mesh);
-
-    // Select all but region cells
-    labelList cellsToRemove(getNonRegionCells(cellRegion, regionI));
-
-    // Find out which faces will get exposed. Note that this
-    // gets faces in mesh face order. So both regions will get same
-    // face in same order (important!)
-    labelList exposedFaces = cellRemover.getExposedFaces(cellsToRemove);
-
-    labelList exposedPatchIDs(exposedFaces.size());
-    forAll(exposedFaces, i)
-    {
-        label facei = exposedFaces[i];
-        label interfacei = faceToInterface[facei];
-
-        label ownRegion = cellRegion[mesh.faceOwner()[facei]];
-        label neiRegion = -1;
-
-        if (mesh.isInternalFace(facei))
-        {
-            neiRegion = cellRegion[mesh.faceNeighbour()[facei]];
-        }
-        else
-        {
-            neiRegion = coupledRegion[facei-mesh.nInternalFaces()];
-        }
-
-
-        // Check which side is being kept - determines which of the two
-        // patches will be used.
-
-        label otherRegion = -1;
-
-        if (ownRegion == regionI && neiRegion != regionI)
-        {
-            otherRegion = neiRegion;
-        }
-        else if (ownRegion != regionI && neiRegion == regionI)
-        {
-            otherRegion = ownRegion;
-        }
-        else
-        {
-            FatalErrorInFunction
-                << "Exposed face:" << facei
-                << " fc:" << mesh.faceCentres()[facei]
-                << " has owner region " << ownRegion
-                << " and neighbour region " << neiRegion
-                << " when handling region:" << regionI
-                << exit(FatalError);
-        }
-
-        // Find the patch.
-        if (regionI < otherRegion)
-        {
-            exposedPatchIDs[i] = interfacePatches[interfacei];
-        }
-        else
-        {
-            exposedPatchIDs[i] = interfacePatches[interfacei]+1;
-        }
-    }
-
-    // Remove faces
-    cellRemover.setRefinement
-    (
-        cellsToRemove,
-        exposedFaces,
-        exposedPatchIDs,
-        meshMod
-    );
-
-    autoPtr<mapPolyMesh> map = meshMod.makeMesh
-    (
-        newMesh,
-        IOobject
         (
-            regionName,
-            mesh.time().timeName(),
-            mesh.time(),
-            IOobject::READ_IF_PRESENT,  // read fv* if present
-            IOobject::AUTO_WRITE
-        ),
-        mesh
-    );
+            subsetFields<GeoFields>
+            (
+                mesh, subMesh, map.cellMap(), map.faceMap(), addedPatches
+            ),
+            ...
+        );
+    }
+};
 
-    return map;
+using SplitFieldTypes = GeoFieldTypes
+<
+    volScalarField,
+    volVectorField,
+    volSphericalTensorField,
+    volSymmTensorField,
+    volTensorField,
+    surfaceScalarField,
+    surfaceVectorField,
+    surfaceSphericalTensorField,
+    surfaceSymmTensorField,
+    surfaceTensorField
+>;
+
+
+// * * * * * * * * * * * * * * * * Patches * * * * * * * * * * * * * * * * //
+
+// Complete a patch reordering whose first nKept entries are set: the
+// unset (-1) patches are moved to the end, where reorderPatches removes
+// them (with their patch fields on the registered fields).
+void removePatchesAfter(fvMesh& mesh, labelList& oldToNew, const label nKept)
+{
+    label newI = nKept;
+    forAll(oldToNew, patchi)
+    {
+        if (oldToNew[patchi] == -1)
+        {
+            oldToNew[patchi] = newI++;
+        }
+    }
+
+    fvMeshTools::reorderPatches(mesh, oldToNew, nKept, true);
 }
 
 
-// Returns the written region's mesh statistics (MeshUtils::extractMeshStats)
-// plus its name. Without -prefixRegion.
-nb::dict createAndWriteRegion
-(
-    const fvMesh& mesh,
-    const labelList& cellRegion,
-    const wordList& regionNames,
-    const labelList& faceToInterface,
-    const labelList& interfacePatches,
-    const label regionI,
-    const word& newMeshInstance
-)
+// Delete the empty patches of a region mesh. Returns the number of patches
+// kept; oldToNew is the reordering applied (kept patches first).
+label deleteEmptyPatches(fvMesh& newMesh, labelList& oldToNew)
 {
-    Info<< "Creating mesh for region " << regionI
-        << ' ' << regionNames[regionI] << endl;
-
-    autoPtr<fvMesh> newMesh;
-    autoPtr<mapPolyMesh> map = createRegionMesh
-    (
-        mesh,
-        cellRegion,
-        regionI,
-        regionNames[regionI],
-        interfacePatches,
-        faceToInterface,
-        newMesh
-    );
-
-
-    // Make map of all added patches
-    labelHashSet addedPatches(2*interfacePatches.size());
-    forAll(interfacePatches, interfacei)
-    {
-        addedPatches.insert(interfacePatches[interfacei]);
-        addedPatches.insert(interfacePatches[interfacei]+1);
-    }
-
-
-    Info<< "Mapping fields" << endl;
-
-    // Map existing fields
-    newMesh().updateMesh(map());
-
-    // Add subsetted fields
-    const labelList& cellMap = map().cellMap();
-    const labelList& faceMap = map().faceMap();
-
-    subsetFields<volScalarField>
-        (mesh, newMesh(), cellMap, faceMap, addedPatches);
-    subsetFields<volVectorField>
-        (mesh, newMesh(), cellMap, faceMap, addedPatches);
-    subsetFields<volSphericalTensorField>
-        (mesh, newMesh(), cellMap, faceMap, addedPatches);
-    subsetFields<volSymmTensorField>
-        (mesh, newMesh(), cellMap, faceMap, addedPatches);
-    subsetFields<volTensorField>
-        (mesh, newMesh(), cellMap, faceMap, addedPatches);
-
-    subsetFields<surfaceScalarField>
-        (mesh, newMesh(), cellMap, faceMap, addedPatches);
-    subsetFields<surfaceVectorField>
-        (mesh, newMesh(), cellMap, faceMap, addedPatches);
-    subsetFields<surfaceSphericalTensorField>
-        (mesh, newMesh(), cellMap, faceMap, addedPatches);
-    subsetFields<surfaceSymmTensorField>
-        (mesh, newMesh(), cellMap, faceMap, addedPatches);
-    subsetFields<surfaceTensorField>
-        (mesh, newMesh(), cellMap, faceMap, addedPatches);
-
-
-    const polyBoundaryMesh& newPatches = newMesh().boundaryMesh();
+    const polyBoundaryMesh& newPatches = newMesh.boundaryMesh();
     newPatches.checkParallelSync(true);
 
-    // Delete empty patches
-    // ~~~~~~~~~~~~~~~~~~~~
-
     // Create reordering list to move patches-to-be-deleted to end
-    labelList oldToNew(newPatches.size(), -1);
+    oldToNew.setSize(newPatches.size());
+    oldToNew = -1;
     label newI = 0;
 
     Info<< "Deleting empty patches" << endl;
@@ -584,12 +205,9 @@ nb::dict createAndWriteRegion
     {
         const polyPatch& pp = newPatches[patchi];
 
-        if (!isA<processorPolyPatch>(pp))
+        if (!isA<processorPolyPatch>(pp) && returnReduceOr(pp.size()))
         {
-            if (returnReduceOr(pp.size()))
-            {
-                oldToNew[patchi] = newI++;
-            }
+            oldToNew[patchi] = newI++;
         }
     }
 
@@ -605,138 +223,77 @@ nb::dict createAndWriteRegion
     }
 
     const label nNewPatches = newI;
+    removePatchesAfter(newMesh, oldToNew, nNewPatches);
+    return nNewPatches;
+}
 
-    // Move all deleteable patches to the end
-    forAll(oldToNew, patchi)
+
+// Remove the patches not named in patchNames (the interface patches
+// addRegionPatches added), with their patch fields on the registered fields
+void removeAddedPatches(fvMesh& mesh, const wordList& patchNames)
+{
+    const polyBoundaryMesh& patches = mesh.boundaryMesh();
+    if (patches.size() == patchNames.size())
     {
-        if (oldToNew[patchi] == -1)
+        return;
+    }
+
+    labelList oldToNew(patches.size(), -1);
+    label nKeptPatches = 0;
+    forAll(patches, patchi)
+    {
+        if (patchNames.found(patches[patchi].name()))
         {
-            oldToNew[patchi] = newI++;
+            oldToNew[patchi] = nKeptPatches++;
         }
     }
 
-    fvMeshTools::reorderPatches(newMesh(), oldToNew, nNewPatches, true);
+    removePatchesAfter(mesh, oldToNew, nKeptPatches);
+}
 
 
-    Info<< "Writing new mesh" << endl;
-
-    newMesh().setInstance(newMeshInstance);
-    newMesh().write();
-    topoSet::removeFiles(newMesh());
-    processorMeshes::removeFiles(newMesh());
-
-    // Write addressing files like decomposePar
-    Info<< "Writing addressing to base mesh" << endl;
-
-    labelIOList pointProcAddressing
-    (
-        IOobject
-        (
-            "pointRegionAddressing",
-            newMesh().facesInstance(),
-            polyMesh::meshSubDir,
-            newMesh(),
-            IOobject::NO_READ,
-            IOobject::NO_WRITE,
-            IOobject::NO_REGISTER
-        ),
-        map().pointMap()
-    );
-    Info<< "Writing map " << pointProcAddressing.name()
-        << " from region" << regionI
-        << " points back to base mesh." << endl;
-    pointProcAddressing.write();
-
-    labelIOList faceProcAddressing
-    (
-        IOobject
-        (
-            "faceRegionAddressing",
-            newMesh().facesInstance(),
-            polyMesh::meshSubDir,
-            newMesh(),
-            IOobject::NO_READ,
-            IOobject::NO_WRITE,
-            IOobject::NO_REGISTER
-        ),
-        newMesh().nFaces()
-    );
-    forAll(faceProcAddressing, facei)
+// The interface patch 'name' sampling 'samplePatch' in 'sampleRegion'
+// (a mappedWall, as the utility), or a plain wall without mapped info.
+autoPtr<polyPatch> newInterfacePatch
+(
+    const polyBoundaryMesh& patches,
+    const word& name,
+    const word& sampleRegion,
+    const word& samplePatch,
+    const bool mappedInterfaces
+)
+{
+    if (!mappedInterfaces)
     {
-        // face + turning index. (see decomposePar)
-        // Is the face pointing in the same direction?
-        label oldFacei = map().faceMap()[facei];
-
-        if
+        return autoPtr<polyPatch>
         (
-            map().cellMap()[newMesh().faceOwner()[facei]]
-         == mesh.faceOwner()[oldFacei]
+            new wallPolyPatch
+            (
+                name,
+                0,                  // overridden
+                0,                  // overridden
+                0,                  // overridden
+                patches,
+                wallPolyPatch::typeName
+            )
+        );
+    }
+
+    return autoPtr<polyPatch>
+    (
+        new mappedWallPolyPatch
+        (
+            name,
+            0,                  // overridden
+            0,                  // overridden
+            0,                  // overridden
+            sampleRegion,
+            mappedPatchBase::NEARESTPATCHFACE,
+            samplePatch,
+            point::zero,        // offset
+            patches
         )
-        {
-            faceProcAddressing[facei] = oldFacei+1;
-        }
-        else
-        {
-            faceProcAddressing[facei] = -(oldFacei+1);
-        }
-    }
-    Info<< "Writing map " << faceProcAddressing.name()
-        << " from region" << regionI
-        << " faces back to base mesh." << endl;
-    faceProcAddressing.write();
-
-    labelIOList cellProcAddressing
-    (
-        IOobject
-        (
-            "cellRegionAddressing",
-            newMesh().facesInstance(),
-            polyMesh::meshSubDir,
-            newMesh(),
-            IOobject::NO_READ,
-            IOobject::NO_WRITE,
-            IOobject::NO_REGISTER
-        ),
-        map().cellMap()
     );
-    Info<< "Writing map " <<cellProcAddressing.name()
-        << " from region" << regionI
-        << " cells back to base mesh." << endl;
-    cellProcAddressing.write();
-
-    labelIOList boundaryProcAddressing
-    (
-        IOobject
-        (
-            "boundaryRegionAddressing",
-            newMesh().facesInstance(),
-            polyMesh::meshSubDir,
-            newMesh(),
-            IOobject::NO_READ,
-            IOobject::NO_WRITE,
-            IOobject::NO_REGISTER
-        ),
-        labelList(nNewPatches, -1)
-    );
-    forAll(oldToNew, i)
-    {
-        if (!addedPatches.found(i))
-        {
-            label newI = oldToNew[i];
-            if (newI >= 0 && newI < nNewPatches)
-            {
-                boundaryProcAddressing[oldToNew[i]] = i;
-            }
-        }
-    }
-    Info<< "Writing map " << boundaryProcAddressing.name()
-        << " from region" << regionI
-        << " boundary back to base mesh." << endl;
-    boundaryProcAddressing.write();
-
-    nb::dict stats = MeshUtils::extractMeshStats(newMesh());
-    stats["name"] = nb::cast(std::string(regionNames[regionI]));
-    return stats;
 }
 
 
@@ -745,6 +302,7 @@ nb::dict createAndWriteRegion
 // Note that patches get created in same order on all processors (if parallel)
 // since looping over synchronised 'interfaces'.
 // With mappedInterfaces false the patches are plain walls (no mapped info).
+// Returns per interface the index of its first patch (the second is +1).
 labelList addRegionPatches
 (
     fvMesh& mesh,
@@ -758,7 +316,6 @@ labelList addRegionPatches
 
     labelList interfacePatches(interfaces.size());
 
-    // Add the interface patch 'name' sampling 'samplePatch' in 'sampleRegion'
     auto addPatch = [&]
     (
         const word& name,
@@ -766,40 +323,17 @@ labelList addRegionPatches
         const word& samplePatch
     )
     {
-        autoPtr<polyPatch> patch;
-        if (mappedInterfaces)
-        {
-            patch.reset
+        autoPtr<polyPatch> patch
+        (
+            newInterfacePatch
             (
-                new mappedWallPolyPatch
-                (
-                    name,
-                    0,                  // overridden
-                    0,                  // overridden
-                    0,                  // overridden
-                    sampleRegion,
-                    mappedPatchBase::NEARESTPATCHFACE,
-                    samplePatch,
-                    point::zero,        // offset
-                    mesh.boundaryMesh()
-                )
-            );
-        }
-        else
-        {
-            patch.reset
-            (
-                new wallPolyPatch
-                (
-                    name,
-                    0,                  // overridden
-                    0,                  // overridden
-                    0,                  // overridden
-                    mesh.boundaryMesh(),
-                    wallPolyPatch::typeName
-                )
-            );
-        }
+                mesh.boundaryMesh(),
+                name,
+                sampleRegion,
+                samplePatch,
+                mappedInterfaces
+            )
+        );
 
         return fvMeshTools::addPatch
         (
@@ -833,6 +367,602 @@ labelList addRegionPatches
 }
 
 
+// * * * * * * * * * * * * * * * Interfaces  * * * * * * * * * * * * * * * * //
+
+// Per boundary face the region of the cell on the other side: the owner's
+// own region, swapped across coupled (processor/cyclic) patches.
+labelList neighbourRegionOfBoundaryFaces
+(
+    const polyMesh& mesh,
+    const labelList& cellRegion
+)
+{
+    labelList coupledRegion(mesh.nBoundaryFaces());
+
+    forAll(coupledRegion, i)
+    {
+        label celli = mesh.faceOwner()[i+mesh.nInternalFaces()];
+        coupledRegion[i] = cellRegion[celli];
+    }
+    syncTools::swapBoundaryFaceList(mesh, coupledRegion);
+
+    return coupledRegion;
+}
+
+
+// Call fn(facei, ownRegion, neiRegion) for every face between two regions:
+// internal faces first, then the (coupled) boundary faces.
+template<class FaceFunction>
+void forAllInterRegionFaces
+(
+    const polyMesh& mesh,
+    const labelList& cellRegion,
+    const labelList& coupledRegion,
+    const FaceFunction& fn
+)
+{
+    forAll(mesh.faceNeighbour(), facei)
+    {
+        label ownRegion = cellRegion[mesh.faceOwner()[facei]];
+        label neiRegion = cellRegion[mesh.faceNeighbour()[facei]];
+
+        if (ownRegion != neiRegion)
+        {
+            fn(facei, ownRegion, neiRegion);
+        }
+    }
+
+    forAll(coupledRegion, i)
+    {
+        label facei = i+mesh.nInternalFaces();
+        label ownRegion = cellRegion[mesh.faceOwner()[facei]];
+        label neiRegion = coupledRegion[i];
+
+        if (ownRegion != neiRegion)
+        {
+            fn(facei, ownRegion, neiRegion);
+        }
+    }
+}
+
+
+// The interface between two regions, as (lower, higher) region
+edge interfaceEdge(const label ownRegion, const label neiRegion)
+{
+    return edge(min(ownRegion, neiRegion), max(ownRegion, neiRegion));
+}
+
+
+// Increment the face count of the (zoneID) interface between two regions
+void addToInterface
+(
+    const label zoneID,
+    const label ownRegion,
+    const label neiRegion,
+    EdgeMap<Map<label>>& regionsToSize
+)
+{
+    // Inserts the interface (and the zone, with count 0) when new
+    ++regionsToSize(interfaceEdge(ownRegion, neiRegion))(zoneID, 0);
+}
+
+
+// Add the per-zone face counts of one interface from another processor
+void addZoneSizes(Map<label>& masterInfo, const Map<label>& slaveInfo)
+{
+    forAllConstIters(slaveInfo, iter)
+    {
+        const label zoneID = iter.key();
+        const label slaveSize = iter.val();
+
+        auto zoneIter = masterInfo.find(zoneID);
+        if (zoneIter.good())
+        {
+            *zoneIter += slaveSize;
+        }
+        else
+        {
+            masterInfo.insert(zoneID, slaveSize);
+        }
+    }
+}
+
+
+// Sum the interface sizes of all processors on the master
+void gatherInterfaceSizes(EdgeMap<Map<label>>& regionsToSize)
+{
+    if (!UPstream::parRun())
+    {
+        return;
+    }
+
+    if (!UPstream::master())
+    {
+        // send to master
+        OPstream::send(regionsToSize, UPstream::masterNo());
+        return;
+    }
+
+    // Receive and add to my sizes
+    for (const int proci : UPstream::subProcs())
+    {
+        EdgeMap<Map<label>> slaveSizes;
+        IPstream::recv(slaveSizes, proci);
+
+        forAllConstIters(slaveSizes, slaveIter)
+        {
+            auto masterIter = regionsToSize.find(slaveIter.key());
+
+            if (masterIter.good())
+            {
+                // Same inter-region
+                addZoneSizes(*masterIter, *slaveIter);
+            }
+            else
+            {
+                regionsToSize.insert(slaveIter.key(), *slaveIter);
+            }
+        }
+    }
+}
+
+
+// The region-region interfaces, numbered in the same order on all processors
+struct RegionInterfaces
+{
+    // Per interface the two regions on either side (lower first)
+    edgeList interfaces;
+    // Per interface its two patch names: (lower_to_higher, higher_to_lower)
+    List<Pair<word>> interfaceNames;
+    // Per interface the (global) number of faces
+    labelList interfaceSizes;
+    // Per mesh face the interface it is on, or -1
+    labelList faceToInterface;
+};
+
+
+// Number the interfaces of the global sizes (one per region pair and zone)
+// and name them. Returns region pair to zone to interface number.
+EdgeMap<Map<label>> numberInterfaces
+(
+    const EdgeMap<Map<label>>& regionsToSize,
+    const wordList& regionNames,
+    RegionInterfaces& result
+)
+{
+    label nInterfaces = 0;
+    forAllConstIters(regionsToSize, iter)
+    {
+        nInterfaces += iter.val().size();
+    }
+
+    result.interfaces.setSize(nInterfaces);
+    result.interfaceNames.setSize(nInterfaces);
+    result.interfaceSizes.setSize(nInterfaces);
+    EdgeMap<Map<label>> regionsToInterface(nInterfaces);
+
+    nInterfaces = 0;
+    forAllConstIters(regionsToSize, iter)
+    {
+        const edge& e = iter.key();
+        const word& name0 = regionNames[e[0]];
+        const word& name1 = regionNames[e[1]];
+
+        forAllConstIters(iter.val(), infoIter)
+        {
+            result.interfaces[nInterfaces] = e;
+            result.interfaceNames[nInterfaces] = Pair<word>
+            (
+                name0 + "_to_" + name1,
+                name1 + "_to_" + name0
+            );
+            result.interfaceSizes[nInterfaces] = infoIter();
+            regionsToInterface(e).insert(infoIter.key(), nInterfaces);
+
+            nInterfaces++;
+        }
+    }
+
+    return regionsToInterface;
+}
+
+
+// Get region-region interface name and sizes (without -useFaceZones, so
+// every interface has zoneID -1).
+// Returns interfaces as straight list for looping in identical order.
+RegionInterfaces getInterfaceSizes
+(
+    const polyMesh& mesh,
+    const labelList& cellRegion,
+    const wordList& regionNames
+)
+{
+    const label zoneID = -1;
+
+    const labelList coupledRegion
+    (
+        neighbourRegionOfBoundaryFaces(mesh, cellRegion)
+    );
+
+    // From region-region to faceZone (or -1) to number of faces.
+    EdgeMap<Map<label>> regionsToSize;
+    forAllInterRegionFaces
+    (
+        mesh, cellRegion, coupledRegion,
+        [&](const label, const label ownRegion, const label neiRegion)
+        {
+            addToInterface(zoneID, ownRegion, neiRegion, regionsToSize);
+        }
+    );
+
+    gatherInterfaceSizes(regionsToSize);
+    Pstream::broadcast(regionsToSize);
+
+    // Now we have the global sizes of all inter-regions.
+    // Invert this on master and distribute.
+    RegionInterfaces result;
+    EdgeMap<Map<label>> regionsToInterface
+    (
+        numberInterfaces(regionsToSize, regionNames, result)
+    );
+
+    // Consistent interface information for all processors
+    Pstream::broadcasts
+    (
+        UPstream::worldComm,
+        result.interfaces,
+        result.interfaceNames,
+        result.interfaceSizes,
+        regionsToInterface
+    );
+
+    // Mark all inter-region faces.
+    result.faceToInterface.setSize(mesh.nFaces(), -1);
+    forAllInterRegionFaces
+    (
+        mesh, cellRegion, coupledRegion,
+        [&](const label facei, const label ownRegion, const label neiRegion)
+        {
+            result.faceToInterface[facei] =
+                regionsToInterface[interfaceEdge(ownRegion, neiRegion)][zoneID];
+        }
+    );
+
+    return result;
+}
+
+
+// * * * * * * * * * * * * * * * Region meshes * * * * * * * * * * * * * * //
+
+// What every region of the split needs of the (patched) base mesh
+struct RegionSplit
+{
+    const fvMesh& mesh;
+    // Per cell the region (cellZone) it belongs to
+    const labelList& cellRegion;
+    const wordList& regionNames;
+    // Per mesh face the interface it is on, or -1
+    const labelList& faceToInterface;
+    // Per interface its first patch on mesh (the second is +1)
+    const labelList& interfacePatches;
+};
+
+
+// Select all cells not in the region
+labelList getNonRegionCells(const labelList& cellRegion, const label regionI)
+{
+    DynamicList<label> nonRegionCells(cellRegion.size());
+    forAll(cellRegion, celli)
+    {
+        if (cellRegion[celli] != regionI)
+        {
+            nonRegionCells.append(celli);
+        }
+    }
+    return nonRegionCells.shrink();
+}
+
+
+// The patch an exposed (inter-region) face of region regionI goes to: the
+// first patch of its interface (lower_to_higher) when regionI is the lower
+// region, else the second.
+label exposedFacePatch
+(
+    const RegionSplit& split,
+    const labelList& coupledRegion,
+    const label regionI,
+    const label facei
+)
+{
+    const fvMesh& mesh = split.mesh;
+    label interfacei = split.faceToInterface[facei];
+
+    label ownRegion = split.cellRegion[mesh.faceOwner()[facei]];
+    label neiRegion =
+    (
+        mesh.isInternalFace(facei)
+      ? split.cellRegion[mesh.faceNeighbour()[facei]]
+      : coupledRegion[facei-mesh.nInternalFaces()]
+    );
+
+    // Check which side is being kept - determines which of the two
+    // patches will be used.
+
+    label otherRegion = -1;
+
+    if (ownRegion == regionI && neiRegion != regionI)
+    {
+        otherRegion = neiRegion;
+    }
+    else if (ownRegion != regionI && neiRegion == regionI)
+    {
+        otherRegion = ownRegion;
+    }
+    else
+    {
+        FatalErrorInFunction
+            << "Exposed face:" << facei
+            << " fc:" << mesh.faceCentres()[facei]
+            << " has owner region " << ownRegion
+            << " and neighbour region " << neiRegion
+            << " when handling region:" << regionI
+            << exit(FatalError);
+    }
+
+    // Find the patch.
+    const label patchi = split.interfacePatches[interfacei];
+    return (regionI < otherRegion ? patchi : patchi+1);
+}
+
+
+// Create mesh for region.
+autoPtr<mapPolyMesh> createRegionMesh
+(
+    const RegionSplit& split,
+    const label regionI,
+    autoPtr<fvMesh>& newMesh
+)
+{
+    const fvMesh& mesh = split.mesh;
+    const word& regionName = split.regionNames[regionI];
+
+    // Create dummy system/fv*
+    fvMeshTools::createDummyFvMeshFiles(mesh, regionName, true);
+
+    const labelList coupledRegion
+    (
+        neighbourRegionOfBoundaryFaces(mesh, split.cellRegion)
+    );
+
+    // Topology change container. Start off from existing mesh.
+    polyTopoChange meshMod(mesh);
+
+    // Cell remover engine
+    removeCells cellRemover(mesh);
+
+    // Select all but region cells
+    labelList cellsToRemove(getNonRegionCells(split.cellRegion, regionI));
+
+    // Find out which faces will get exposed. Note that this
+    // gets faces in mesh face order. So both regions will get same
+    // face in same order (important!)
+    labelList exposedFaces = cellRemover.getExposedFaces(cellsToRemove);
+
+    labelList exposedPatchIDs(exposedFaces.size());
+    forAll(exposedFaces, i)
+    {
+        exposedPatchIDs[i] =
+            exposedFacePatch(split, coupledRegion, regionI, exposedFaces[i]);
+    }
+
+    // Remove faces
+    cellRemover.setRefinement
+    (
+        cellsToRemove,
+        exposedFaces,
+        exposedPatchIDs,
+        meshMod
+    );
+
+    return meshMod.makeMesh
+    (
+        newMesh,
+        IOobject
+        (
+            regionName,
+            mesh.time().timeName(),
+            mesh.time(),
+            IOobject::READ_IF_PRESENT,  // read fv* if present
+            IOobject::AUTO_WRITE
+        ),
+        mesh
+    );
+}
+
+
+// The set of all interface patches added to the base mesh (both per
+// interface)
+labelHashSet addedPatchSet(const labelList& interfacePatches)
+{
+    labelHashSet addedPatches(2*interfacePatches.size());
+    forAll(interfacePatches, interfacei)
+    {
+        addedPatches.insert(interfacePatches[interfacei]);
+        addedPatches.insert(interfacePatches[interfacei]+1);
+    }
+    return addedPatches;
+}
+
+
+// Per region face the base mesh face + 1, negated when the face is flipped
+// (the owner changed). See decomposePar.
+labelList faceRegionAddressing
+(
+    const fvMesh& mesh,
+    const fvMesh& newMesh,
+    const mapPolyMesh& map
+)
+{
+    labelList addressing(newMesh.nFaces());
+    forAll(addressing, facei)
+    {
+        // face + turning index. (see decomposePar)
+        // Is the face pointing in the same direction?
+        label oldFacei = map.faceMap()[facei];
+
+        if
+        (
+            map.cellMap()[newMesh.faceOwner()[facei]]
+         == mesh.faceOwner()[oldFacei]
+        )
+        {
+            addressing[facei] = oldFacei+1;
+        }
+        else
+        {
+            addressing[facei] = -(oldFacei+1);
+        }
+    }
+    return addressing;
+}
+
+
+// Per kept region patch the base mesh patch, or -1 for an interface patch
+labelList boundaryRegionAddressing
+(
+    const labelList& oldToNew,
+    const label nNewPatches,
+    const labelHashSet& addedPatches
+)
+{
+    labelList addressing(nNewPatches, -1);
+    forAll(oldToNew, i)
+    {
+        if (addedPatches.found(i))
+        {
+            continue;
+        }
+
+        label newI = oldToNew[i];
+        if (newI >= 0 && newI < nNewPatches)
+        {
+            addressing[newI] = i;
+        }
+    }
+    return addressing;
+}
+
+
+// Write one <x>RegionAddressing file (in the region's polyMesh) mapping the
+// region's 'what' (points, faces, ...) back to the base mesh
+void writeRegionAddressing
+(
+    const fvMesh& newMesh,
+    const word& name,
+    const labelUList& addressing,
+    const label regionI,
+    const char* what
+)
+{
+    labelIOList addressingIO
+    (
+        IOobject
+        (
+            name,
+            newMesh.facesInstance(),
+            polyMesh::meshSubDir,
+            newMesh,
+            IOobject::NO_READ,
+            IOobject::NO_WRITE,
+            IOobject::NO_REGISTER
+        ),
+        addressing
+    );
+    Info<< "Writing map " << addressingIO.name()
+        << " from region" << regionI
+        << " " << what << " back to base mesh." << endl;
+    addressingIO.write();
+}
+
+
+// Write the region mesh (without the base mesh's sets and processor files)
+void writeRegionMesh(fvMesh& newMesh, const word& newMeshInstance)
+{
+    Info<< "Writing new mesh" << endl;
+
+    newMesh.setInstance(newMeshInstance);
+    newMesh.write();
+    topoSet::removeFiles(newMesh);
+    processorMeshes::removeFiles(newMesh);
+}
+
+
+// Returns the written region's mesh statistics (MeshUtils::extractMeshStats)
+// plus its name. Without -prefixRegion.
+nb::dict createAndWriteRegion
+(
+    const RegionSplit& split,
+    const label regionI,
+    const word& newMeshInstance
+)
+{
+    Info<< "Creating mesh for region " << regionI
+        << ' ' << split.regionNames[regionI] << endl;
+
+    autoPtr<fvMesh> newMesh;
+    autoPtr<mapPolyMesh> map = createRegionMesh(split, regionI, newMesh);
+
+    // Make map of all added patches
+    const labelHashSet addedPatches(addedPatchSet(split.interfacePatches));
+
+    Info<< "Mapping fields" << endl;
+
+    // Map existing fields
+    newMesh().updateMesh(map());
+
+    // Add subsetted fields
+    SplitFieldTypes::subset(split.mesh, newMesh(), map(), addedPatches);
+
+    labelList oldToNew;
+    const label nNewPatches = deleteEmptyPatches(newMesh(), oldToNew);
+
+    writeRegionMesh(newMesh(), newMeshInstance);
+
+    // Write addressing files like decomposePar
+    Info<< "Writing addressing to base mesh" << endl;
+
+    writeRegionAddressing
+    (
+        newMesh(), "pointRegionAddressing", map().pointMap(), regionI,
+        "points"
+    );
+    writeRegionAddressing
+    (
+        newMesh(), "faceRegionAddressing",
+        faceRegionAddressing(split.mesh, newMesh(), map()), regionI,
+        "faces"
+    );
+    writeRegionAddressing
+    (
+        newMesh(), "cellRegionAddressing", map().cellMap(), regionI,
+        "cells"
+    );
+    writeRegionAddressing
+    (
+        newMesh(), "boundaryRegionAddressing",
+        boundaryRegionAddressing(oldToNew, nNewPatches, addedPatches),
+        regionI,
+        "boundary"
+    );
+
+    nb::dict stats = MeshUtils::extractMeshStats(newMesh());
+    stats["name"] = nb::cast(std::string(split.regionNames[regionI]));
+    return stats;
+}
+
+
+// * * * * * * * * * * * * * * * * Regions * * * * * * * * * * * * * * * * //
+
 // splitMeshRegions.C getClusterID, for the identity clustering of
 // makeClusters (one region per cellZone), without the neighbour IDs.
 labelList getZoneID(const polyMesh& mesh)
@@ -851,21 +981,46 @@ labelList getZoneID(const polyMesh& mesh)
             if (clusterID[celli] == -1)
             {
                 clusterID[celli] = zoneI;
+                continue;
             }
-            else
-            {
-                FatalErrorInFunction
-                    << "Cell " << celli << " with cell centre "
-                    << mesh.cellCentres()[celli]
-                    << " is multiple zones. This is not allowed." << endl
-                    << "It is in zone " << cellZones[clusterID[celli]].name()
-                    << " and in zone " << cellZones[zoneI].name()
-                    << exit(FatalError);
-            }
+
+            FatalErrorInFunction
+                << "Cell " << celli << " with cell centre "
+                << mesh.cellCentres()[celli]
+                << " is multiple zones. This is not allowed." << endl
+                << "It is in zone " << cellZones[clusterID[celli]].name()
+                << " and in zone " << cellZones[zoneI].name()
+                << exit(FatalError);
         }
     }
 
     return clusterID;
+}
+
+
+// Per cell its region: the index of its cellZone. Every cell must be in
+// exactly one cellZone.
+labelList getCellRegions(const fvMesh& mesh)
+{
+    Info<< "Using current cellZones to split mesh into regions."
+        << " This requires all"
+        << " cells to be in one and only one cellZone." << nl << endl;
+
+    // makeClusters without -addZones/-combineZones: one region per cellZone
+    labelList cellRegion(getZoneID(mesh));
+
+    label unzonedCelli = cellRegion.find(-1);
+    if (unzonedCelli != -1)
+    {
+        FatalErrorInFunction
+            << "For the cellZonesOnly option all cells "
+            << "have to be in a cellZone." << endl
+            << "Cell " << unzonedCelli
+            << " at" << mesh.cellCentres()[unzonedCelli]
+            << " is not in a cellZone. There might be more unzoned cells."
+            << exit(FatalError);
+    }
+    return cellRegion;
 }
 
 
@@ -920,60 +1075,9 @@ void writeCellToRegion(const fvMesh& mesh, const labelList& cellRegion)
 }
 
 
-// Body of splitMeshRegions.C main() for -cellZonesOnly. The interface
-// patches it adds to 'mesh' are left on it (see removeAddedPatches).
-// clearOut: drop the mesh's demand-driven data, as the utility does (not
-// for a mesh the caller holds, whose geometry Python may reference).
-nb::list splitMeshRegionsCellZones
-(
-    fvMesh& mesh,
-    const bool overwrite,
-    const bool mappedInterfaces,
-    const bool clearOut
-)
+// Print the (global) number of cells per region
+void printRegionSizes(const labelList& cellRegion, const label nCellRegions)
 {
-    Time& runTime = const_cast<Time&>(mesh.time());
-
-    const word oldInstance = mesh.pointsInstance();
-
-    // Make sure cellZone names consistent across processors
-    mesh.cellZones().checkParallelSync(true);
-
-
-    // Determine per cell the region it belongs to
-    // ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-    Info<< "Using current cellZones to split mesh into regions."
-        << " This requires all"
-        << " cells to be in one and only one cellZone." << nl << endl;
-
-    // makeClusters without -addZones/-combineZones: one region per cellZone
-    const wordList regionNames(mesh.cellZones().names());
-    const labelList cellRegion(getZoneID(mesh));
-
-    label unzonedCelli = cellRegion.find(-1);
-    if (unzonedCelli != -1)
-    {
-        FatalErrorInFunction
-            << "For the cellZonesOnly option all cells "
-            << "have to be in a cellZone." << endl
-            << "Cell " << unzonedCelli
-            << " at" << mesh.cellCentres()[unzonedCelli]
-            << " is not in a cellZone. There might be more unzoned cells."
-            << exit(FatalError);
-    }
-    const label nCellRegions = gMax(cellRegion)+1;
-
-    Info<< endl << "Number of regions:" << nCellRegions << nl << endl;
-
-
-    // Write decomposition to file
-    writeCellToRegion(mesh, cellRegion);
-
-
-    // Sizes per region
-    // ~~~~~~~~~~~~~~~~
-
     labelList regionSizes(nCellRegions, Zero);
 
     forAll(cellRegion, celli)
@@ -993,57 +1097,36 @@ nb::list splitMeshRegionsCellZones
         Info<< regionI << '\t' << regionSizes[regionI] << nl;
     }
     Info<< endl;
+}
 
 
-    // Since we're going to mess with patches and zones make sure all
-    // is synchronised
-    mesh.boundaryMesh().checkParallelSync(true);
-    mesh.faceZones().checkParallelSync(true);
-
-
-    // Interfaces
-    // ----------
-    // per interface:
-    // - the two regions on either side
-    // - the name
-    // - the (global) size
-    edgeList interfaces;
-    List<Pair<word>> interfaceNames;
-    labelList interfaceSizes;
-    // per face the interface
-    labelList faceToInterface;
-
-    getInterfaceSizes
-    (
-        mesh,
-        cellRegion,
-        regionNames,
-
-        interfaces,
-        interfaceNames,
-        interfaceSizes,
-        faceToInterface
-    );
-
+void printInterfaceSizes(const RegionInterfaces& interfaces)
+{
     Info<< "Sizes of interfaces between regions:" << nl << nl
         << "Interface\tRegion\tRegion\tFaces" << nl
         << "---------\t------\t------\t-----" << endl;
 
-    forAll(interfaces, interI)
+    forAll(interfaces.interfaces, interI)
     {
-        const edge& e = interfaces[interI];
+        const edge& e = interfaces.interfaces[interI];
 
         Info<< interI
             << "\t\t" << e[0] << "\t" << e[1]
-            << "\t" << interfaceSizes[interI] << nl;
+            << "\t" << interfaces.interfaceSizes[interI] << nl;
     }
     Info<< endl;
+}
 
 
-    // Read objects in time directory
-    // ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-    IOobjectList objects(mesh, runTime.timeName());
+// Read the vol/surface fields of the current time directory that are not
+// registered on the mesh yet
+void readUnregisteredFields
+(
+    const fvMesh& mesh,
+    SplitFieldTypes::Storage& storage
+)
+{
+    IOobjectList objects(mesh, mesh.time().timeName());
 
     // A field already registered on the mesh (e.g. read or changed in
     // Python) is split as it is in memory, not re-read
@@ -1052,103 +1135,29 @@ nb::list splitMeshRegionsCellZones
         objects.remove(name);
     }
 
-    // Read vol fields.
-
-    PtrList<volScalarField> vsFlds;
-    ReadFields(mesh, objects, vsFlds);
-
-    PtrList<volVectorField> vvFlds;
-    ReadFields(mesh, objects, vvFlds);
-
-    PtrList<volSphericalTensorField> vstFlds;
-    ReadFields(mesh, objects, vstFlds);
-
-    PtrList<volSymmTensorField> vsymtFlds;
-    ReadFields(mesh, objects, vsymtFlds);
-
-    PtrList<volTensorField> vtFlds;
-    ReadFields(mesh, objects, vtFlds);
-
-    // Read surface fields.
-
-    PtrList<surfaceScalarField> ssFlds;
-    ReadFields(mesh, objects, ssFlds);
-
-    PtrList<surfaceVectorField> svFlds;
-    ReadFields(mesh, objects, svFlds);
-
-    PtrList<surfaceSphericalTensorField> sstFlds;
-    ReadFields(mesh, objects, sstFlds);
-
-    PtrList<surfaceSymmTensorField> ssymtFlds;
-    ReadFields(mesh, objects, ssymtFlds);
-
-    PtrList<surfaceTensorField> stFlds;
-    ReadFields(mesh, objects, stFlds);
+    SplitFieldTypes::read(mesh, objects, storage);
 
     Info<< endl;
+}
 
 
-    // Remove any demand-driven fields ('S', 'V' etc)
-    if (clearOut)
-    {
-        mesh.clearOut();
-    }
-
-
+// Create and write every region (to newMeshInstance); returns their
+// statistics in region order
+nb::list splitAllRegions
+(
+    const RegionSplit& split,
+    const label nCellRegions,
+    const word& newMeshInstance
+)
+{
     nb::list regions;
-
-    if (nCellRegions == 1)
-    {
-        Info<< "Only one region. Doing nothing." << endl;
-        return regions;
-    }
-
-    // Add patches for interfaces
-    // ~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-    // Add all possible patches. Empty ones get filtered later on.
-    Info<< nl << "Adding patches" << nl << endl;
-
-    labelList interfacePatches
-    (
-        addRegionPatches
-        (
-            mesh,
-            regionNames,
-            interfaces,
-            interfaceNames,
-            mappedInterfaces
-        )
-    );
-
-
-    if (!overwrite)
-    {
-        ++runTime;
-    }
-
-
-    // Split all
     for (label regionI = 0; regionI < nCellRegions; regionI++)
     {
         Info<< nl
             << "Region " << regionI << nl
             << "-------- " << endl;
 
-        regions.append
-        (
-            createAndWriteRegion
-            (
-                mesh,
-                cellRegion,
-                regionNames,
-                faceToInterface,
-                interfacePatches,
-                regionI,
-                (overwrite ? oldInstance : runTime.timeName())
-            )
-        );
+        regions.append(createAndWriteRegion(split, regionI, newMeshInstance));
     }
 
     Info<< "End\n" << endl;
@@ -1157,35 +1166,190 @@ nb::list splitMeshRegionsCellZones
 }
 
 
-// Remove the patches not named in patchNames (the interface patches
-// addRegionPatches added), with their patch fields on the registered fields
-void removeAddedPatches(fvMesh& mesh, const wordList& patchNames)
+// Body of splitMeshRegions.C main() for -cellZonesOnly. The interface
+// patches it adds to 'mesh' are left on it (see removeAddedPatches).
+// clearOut: drop the mesh's demand-driven data, as the utility does (not
+// for a mesh the caller holds, whose geometry Python may reference).
+nb::list splitMeshRegionsCellZones
+(
+    fvMesh& mesh,
+    const bool overwrite,
+    const bool mappedInterfaces,
+    const bool clearOut
+)
 {
-    const polyBoundaryMesh& patches = mesh.boundaryMesh();
-    if (patches.size() == patchNames.size())
+    Time& runTime = const_cast<Time&>(mesh.time());
+
+    const word oldInstance = mesh.pointsInstance();
+
+    // Make sure cellZone names consistent across processors
+    mesh.cellZones().checkParallelSync(true);
+
+    // Determine per cell the region it belongs to
+    const labelList cellRegion(getCellRegions(mesh));
+    const wordList regionNames(mesh.cellZones().names());
+    const label nCellRegions = gMax(cellRegion)+1;
+
+    Info<< endl << "Number of regions:" << nCellRegions << nl << endl;
+
+    // Write decomposition to file
+    writeCellToRegion(mesh, cellRegion);
+
+    printRegionSizes(cellRegion, nCellRegions);
+
+    // Since we're going to mess with patches and zones make sure all
+    // is synchronised
+    mesh.boundaryMesh().checkParallelSync(true);
+    mesh.faceZones().checkParallelSync(true);
+
+    const RegionInterfaces interfaces
+    (
+        getInterfaceSizes(mesh, cellRegion, regionNames)
+    );
+    printInterfaceSizes(interfaces);
+
+    // Kept alive (registered on the mesh) until all regions are split
+    SplitFieldTypes::Storage readFields;
+    readUnregisteredFields(mesh, readFields);
+
+    // Remove any demand-driven fields ('S', 'V' etc)
+    if (clearOut)
     {
-        return;
+        mesh.clearOut();
     }
 
-    labelList oldToNew(patches.size(), -1);
-    label newI = 0;
-    forAll(patches, patchi)
+    if (nCellRegions == 1)
     {
-        if (patchNames.found(patches[patchi].name()))
-        {
-            oldToNew[patchi] = newI++;
-        }
+        Info<< "Only one region. Doing nothing." << endl;
+        return nb::list();
     }
-    const label nKeptPatches = newI;
-    forAll(oldToNew, patchi)
+
+    // Add all possible patches. Empty ones get filtered later on.
+    Info<< nl << "Adding patches" << nl << endl;
+
+    const labelList interfacePatches
+    (
+        addRegionPatches
+        (
+            mesh, regionNames, interfaces.interfaces,
+            interfaces.interfaceNames, mappedInterfaces
+        )
+    );
+
+    if (!overwrite)
     {
-        if (oldToNew[patchi] == -1)
+        ++runTime;
+    }
+
+    const RegionSplit split
+    {
+        mesh, cellRegion, regionNames, interfaces.faceToInterface,
+        interfacePatches
+    };
+
+    return splitAllRegions
+    (
+        split,
+        nCellRegions,
+        (overwrite ? oldInstance : runTime.timeName())
+    );
+}
+
+
+// * * * * * * * * * * * * * * Binding helpers * * * * * * * * * * * * * * //
+
+// Whether interface_patch_type asks for mappedWall (else wall) patches
+bool isMappedInterfaceType(const std::string& interfacePatchType)
+{
+    if (interfacePatchType != "mappedWall" && interfacePatchType != "wall")
+    {
+        throw nb::value_error
+        (
+            ("interface_patch_type must be \"mappedWall\" or \"wall\", not \""
+           + interfacePatchType + "\"").c_str()
+        );
+    }
+    return (interfacePatchType == "mappedWall");
+}
+
+
+// Swallow Info output (unless verbose) while in scope, or until restore()
+class InfoRedirect
+{
+    std::ostringstream buffer_;
+    std::streambuf* oldBuffer_;
+
+public:
+
+    explicit InfoRedirect(const bool verbose)
+    :
+        oldBuffer_(Foam::Info.stdStream().rdbuf())
+    {
+        if (!verbose)
         {
-            oldToNew[patchi] = newI++;
+            Foam::Info.stdStream().rdbuf(buffer_.rdbuf());
         }
     }
 
-    fvMeshTools::reorderPatches(mesh, oldToNew, nKeptPatches, true);
+    InfoRedirect(const InfoRedirect&) = delete;
+    InfoRedirect& operator=(const InfoRedirect&) = delete;
+
+    ~InfoRedirect()
+    {
+        restore();
+    }
+
+    void restore()
+    {
+        Foam::Info.stdStream().rdbuf(oldBuffer_);
+    }
+};
+
+
+// Split the mesh as written on disk: createNamedMesh.H, but not registered
+// on the Time, as an fvMesh of the same name (the caller's) is registered
+// already
+nb::list splitDiskMesh
+(
+    const fvMesh& mesh,
+    const bool overwrite,
+    const bool mappedInterfaces
+)
+{
+    fvMesh diskMesh
+    (
+        IOobject
+        (
+            mesh.name(),
+            mesh.time().timeName(),
+            mesh.time(),
+            IOobject::MUST_READ,
+            IOobject::NO_WRITE,
+            IOobject::NO_REGISTER
+        )
+    );
+    return splitMeshRegionsCellZones
+    (
+        diskMesh, overwrite, mappedInterfaces, true
+    );
+}
+
+
+// Split the caller's mesh in memory, then restore its patches
+nb::list splitCallerMesh
+(
+    fvMesh& mesh,
+    const wordList& patchNames,
+    const bool overwrite,
+    const bool mappedInterfaces
+)
+{
+    nb::list regions = splitMeshRegionsCellZones
+    (
+        mesh, overwrite, mappedInterfaces, false
+    );
+    removeAddedPatches(mesh, patchNames);
+    return regions;
 }
 
 } // End anonymous namespace
@@ -1202,23 +1366,11 @@ nb::list splitMeshRegions
     const bool verbose
 )
 {
-    if (interfacePatchType != "mappedWall" && interfacePatchType != "wall")
-    {
-        throw nb::value_error
-        (
-            ("interface_patch_type must be \"mappedWall\" or \"wall\", not \""
-           + interfacePatchType + "\"").c_str()
-        );
-    }
-    const bool mappedInterfaces = (interfacePatchType == "mappedWall");
+    const bool mappedInterfaces = isMappedInterfaceType(interfacePatchType);
 
-    // Suppress the utility's output unless verbose
-    std::ostringstream buffer;
-    std::streambuf* oldCoutBuffer = Foam::Info.stdStream().rdbuf();
-    if (!verbose)
-    {
-        Foam::Info.stdStream().rdbuf(buffer.rdbuf());
-    }
+    // Suppress the utility's output unless verbose. Restored on every exit
+    // (also on errors other than Foam::error).
+    InfoRedirect output(verbose);
 
     // The caller's patches, restored after the split
     const wordList patchNames(mesh.boundaryMesh().names());
@@ -1226,42 +1378,18 @@ nb::list splitMeshRegions
     FatalErrorsThrow throwErrors;
     try
     {
-        nb::list regions;
-        if (readFromDisk)
-        {
-            // createNamedMesh.H, but not registered on the Time: an fvMesh
-            // of the same name (the caller's) is registered already
-            fvMesh diskMesh
-            (
-                IOobject
-                (
-                    mesh.name(),
-                    mesh.time().timeName(),
-                    mesh.time(),
-                    IOobject::MUST_READ,
-                    IOobject::NO_WRITE,
-                    IOobject::NO_REGISTER
-                )
-            );
-            regions = splitMeshRegionsCellZones
-            (
-                diskMesh, overwrite, mappedInterfaces, true
-            );
-        }
-        else
-        {
-            regions = splitMeshRegionsCellZones
-            (
-                mesh, overwrite, mappedInterfaces, false
-            );
-            removeAddedPatches(mesh, patchNames);
-        }
-        Foam::Info.stdStream().rdbuf(oldCoutBuffer);
+        nb::list regions =
+        (
+            readFromDisk
+          ? splitDiskMesh(mesh, overwrite, mappedInterfaces)
+          : splitCallerMesh(mesh, patchNames, overwrite, mappedInterfaces)
+        );
+        output.restore();
         return regions;
     }
     catch (const Foam::error& e)
     {
-        Foam::Info.stdStream().rdbuf(oldCoutBuffer);
+        output.restore();
         if (!readFromDisk)
         {
             try
@@ -1277,12 +1405,8 @@ nb::list splitMeshRegions
           + e.message().c_str()
         );
     }
-    catch (...)
-    {
-        Foam::Info.stdStream().rdbuf(oldCoutBuffer);
-        throw;
-    }
 }
+
 
 
 void addSplitMeshRegionsBindings(nb::module_& m)
