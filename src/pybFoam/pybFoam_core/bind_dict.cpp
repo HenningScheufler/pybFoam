@@ -365,8 +365,19 @@ void bind_dict_introspection(DictClass &cls)
              "The kind of an entry: 'dict', 'label', 'scalar', 'bool', 'word', 'string' or 'list'")
         .def("isPattern", &Foam::isPattern, nb::arg("key"),
              "Whether the entry stored under key, spelled as toc() spells it, is a regex key")
-        .def("subDictOrAdd", [](Foam::dictionary &self, const std::string key)
-             { return self.subDictOrAdd(Foam::word(key)); }, nb::rv_policy::reference_internal)
+        .def("subDictOrAdd", [](Foam::dictionary &self, const std::string key) -> Foam::dictionary &
+             {
+                 if (!Foam::isQuoted(key))
+                     return self.subDictOrAdd(Foam::word(key));
+                 // A quoted key is the regex entry itself, as in set and subDict
+                 const Foam::entry *e = Foam::lookup(self, key);
+                 if (!e)
+                     e = self.set(Foam::toKeyType(key), Foam::dictionary());
+                 if (!e->isDict())
+                     throw nb::type_error(("Entry '" + key + "' is not a sub-dictionary").c_str());
+                 return const_cast<Foam::dictionary &>(e->dict());
+             },
+             nb::rv_policy::reference_internal)
         .def("remove", [](Foam::dictionary &self, const std::string key)
              { return self.remove(Foam::word(key)); });
 }

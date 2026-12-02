@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from pybFoam import Word, dictionary, vector
@@ -100,6 +102,53 @@ def test_quoted_key_reads_regex_stream_entry() -> None:
     d.set('"(a|b)"', 2.0)
     assert d.get[float]('"(a|b)"') == 2.0
     assert d.getOrDefault[float]('"(c|d)"', 1.0) == 1.0
+
+
+def write_and_read(d: dictionary, path: Path) -> tuple[str, dictionary]:
+    """The text d writes to path, and the dictionary read back from it."""
+    d.write(str(path))
+    return path.read_text(), dictionary.read(str(path))
+
+
+@pytest.mark.parametrize(("pattern", "matches"), [("(U|k)", ["U", "k"]), ("U.*", ["U", "Ux"])])
+@pytest.mark.parametrize("method", ["set", "add"])
+def test_quoted_scalar_key_is_written_and_read_back_as_regex(
+    tmp_path: Path, method: str, pattern: str, matches: list[str]
+) -> None:
+    d = dictionary()
+    getattr(d, method)(f'"{pattern}"', 0.7)
+    text, read_back = write_and_read(d, tmp_path / "dict")
+    assert f'"{pattern}"' in text
+    assert read_back.isPattern(pattern)
+    for key in matches:
+        assert read_back.get[float](key) == 0.7
+
+
+def test_quoted_key_sub_dict_or_add_adds_regex_sub_dict(tmp_path: Path) -> None:
+    d = dictionary()
+    d.subDictOrAdd('"(V|W)"').set("solver", Word("PCG"))
+    assert d.isPattern("(V|W)")
+    assert d.subDictOrAdd('"(V|W)"').get[str]("solver") == "PCG"
+    text, read_back = write_and_read(d, tmp_path / "dict")
+    assert '"(V|W)"' in text
+    assert read_back.subDict("W").get[str]("solver") == "PCG"
+
+
+def test_quoted_key_sub_dict_or_add_on_stream_entry_raises_type_error() -> None:
+    d = dictionary()
+    d.set('"(V|W)"', 0.7)
+    with pytest.raises(TypeError):
+        d.subDictOrAdd('"(V|W)"')
+
+
+def test_unquoted_key_stays_literal(tmp_path: Path) -> None:
+    d = dictionary()
+    d.set("U.*", 0.7)
+    assert not d.isPattern("U.*")
+    text, read_back = write_and_read(d, tmp_path / "dict")
+    assert '"U.*"' not in text
+    assert read_back.get[float]("U.*") == 0.7
+    assert not read_back.found("U")
 
 
 @pytest.mark.parametrize(

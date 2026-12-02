@@ -15,6 +15,9 @@
 * a quoted key (`'"(U|k)"'`) is a regex key, as in a dictionary file: `set`/`add`
   add one, and `found`, `isDict`, `subDict`, `entryType`, `get[T]` and
   `getOrDefault[T]` address that regex entry itself
+* `subDictOrAdd('"(V|W)"')` adds a regex sub-dictionary, as `set` does, and
+  raises `TypeError` if that entry is not a sub-dictionary; `subDictOrAdd` now
+  returns the sub-dictionary itself, not a copy, so entries set on it are kept
 * type stubs: `get[T]` returns `T` and `getOrDefault[T](key, default)` returns
   `T | type(default)` for mypy
 * add `fvMatrix == rhs` (and on `tmp_fvMatrix`), OpenFOAM's equation operator:
