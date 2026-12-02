@@ -5,11 +5,11 @@ import pytest
 from pybFoam import Pattern, Word, dictionary, vector
 
 
-def entry_text(text: str) -> Word:
+def entry_text(text: str) -> str:
     """A value that dictionary.set stores as the entry text `text`, for entries such as
-    `Gauss linear` (several tokens) or `"quoted text"` (a string) that no typed setter makes.
-    set builds a primitiveEntry by writing the value out and re-reading it as tokens."""
-    return Word(text)
+    `Gauss linear` (several tokens) or `"quoted text"` (a string): set reads a str as
+    dictionary tokens."""
+    return text
 
 
 def solver_dict(solver: str) -> dictionary:

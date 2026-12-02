@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Sequence
 
-from pybFoam.pybFoam_core import Word, dictionary, labelList, scalarField, vector, wordList
+from pybFoam.pybFoam_core import dictionary, labelList, scalarField, vector, wordList
 
 
 def _ensure_len(v: Sequence[float], n: int, name: str) -> List[float]:
@@ -31,7 +31,7 @@ def dict_to_foam(py_dict: Dict[str, Any]) -> dictionary:
 
     for key, value in py_dict.items():
         if isinstance(value, str):
-            foam_dict.set(key, Word(value))
+            foam_dict.set(key, value)
         elif isinstance(value, bool):
             foam_dict.set(key, value)
         elif isinstance(value, (int, float)):
@@ -54,7 +54,7 @@ def dict_to_foam(py_dict: Dict[str, Any]) -> dictionary:
                 foam_dict.set(key, lList)
             else:
                 # Mixed or nested - try as-is
-                foam_dict.set(key, value)  # type: ignore[call-overload]
+                foam_dict.set(key, value)  # type: ignore[arg-type]
         elif isinstance(value, dict):
             # Nested dictionary
             foam_dict.set(key, dict_to_foam(value))

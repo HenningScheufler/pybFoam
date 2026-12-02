@@ -151,6 +151,12 @@ CURATED_SIGNATURES: list[tuple[str, str]] = [
         "    def __call__(self, key: str | Pattern, default_value: _D) -> _T_co | _D: ...\n\n"
         "class DictionaryGetProxy:",
     ),
+    # the deprecated dictionary.get_* readers
+    (
+        r"(\n[ \t]+)def (get_(?:word|scalar|vector|tensor|wordList|scalarField|vectorField|"
+        r"tensorField)\(self, arg: str, /\))",
+        r'\1@typing_extensions.deprecated("Use get[T](key)")\1def \2',
+    ),
     # IOobject takes plain str for its name and instance (implicit conversion)
     (
         r"def __init__\(self, name: Word, instance: fileName, registry: Time,",
@@ -224,6 +230,15 @@ def curate_stubs(content: str) -> str:
     for pattern, replacement in CURATED_SIGNATURES:
         content = re.sub(pattern, replacement, content)
     content = ignore_operator_overrides(content)
+    if "typing_extensions." in content and "import typing_extensions" not in content:
+        # before the first import: stubgen's "import typing" is only added later
+        content = re.sub(
+            r"^(import |from )",
+            r"import typing_extensions\n\1",
+            content,
+            count=1,
+            flags=re.MULTILINE,
+        )
     if "ArrayLike" in content and not re.search(r"import .*\bArrayLike\b", content):
         content = re.sub(
             r"^from numpy\.typing import (.*)$",
@@ -326,7 +341,7 @@ def main():
         content = curate_stubs(content)
 
         # Ensure 'import typing' is present if typing.Any was introduced
-        if "typing.Any" in content and "import typing" not in content:
+        if "typing.Any" in content and not re.search(r"^import typing$", content, re.MULTILINE):
             # Add after the first line (module docstring or import)
             lines = content.split("\n")
             insert_idx = 0

@@ -1,6 +1,7 @@
 """python bindings for openfoam"""
 
 import typing
+import typing_extensions
 from collections.abc import Callable, Iterator, Sequence
 import enum
 from typing import Annotated, overload
@@ -43,6 +44,23 @@ class entry:
     pass
 
 class dictionary:
+    """
+    An OpenFOAM dictionary.
+
+    Keys: a str is a plain word, Pattern("(U|k)") a regex key (written quoted).
+    - Reads (found, isDict, subDict, entryType, isPattern, get[T], getOrDefault[T])
+      match as OpenFOAM does: a str finds the literal entry, else the first regex
+      entry that matches it; a Pattern finds only the regex entry spelled so.
+    - Writes and removal (set, add, subDictOrAdd, remove) are literal: a str
+      addresses only the literal entry spelled exactly so, a Pattern only the regex
+      entry; set("k", ...) never touches a "(U|k)" entry.
+
+    Values for set and add: str is text read as dictionary tokens ("Gauss linear"
+    is two words, "1e-6" a number), Word a single word, String a quoted string,
+    bool true/false, int a label, float a scalar, vector, tensor, wordList,
+    scalarField, vectorField, tensorField, labelList or a dictionary.
+    """
+
     @overload
     def __init__(self, arg: str, /) -> None: ...
 
@@ -72,7 +90,12 @@ class dictionary:
 
     def isPattern(self, key: str | Pattern) -> bool:
         """
-        Whether the entry stored under key, spelled as toc() spells it, is a regex key
+        Whether the entry that key reads, as found and get do, has a regex key: isPattern("k") is True if only "(U|k)" matches k
+        """
+
+    def keys(self) -> list[str | Pattern]:
+        """
+        The keys in order, as stored: a str for a literal key, a Pattern for a regex key
         """
 
     def subDictOrAdd(self, arg: str | Pattern, /) -> dictionary: ...
@@ -83,81 +106,47 @@ class dictionary:
 
     def print(self) -> None: ...
 
-    def get_word(self, arg: str, /) -> Word: ...
+    @typing_extensions.deprecated("Use get[T](key)")
+    def get_word(self, arg: str, /) -> Word:
+        """Deprecated: use get[T](key)"""
 
-    def get_scalar(self, arg: str, /) -> float: ...
+    @typing_extensions.deprecated("Use get[T](key)")
+    def get_scalar(self, arg: str, /) -> float:
+        """Deprecated: use get[T](key)"""
 
-    def get_vector(self, arg: str, /) -> vector: ...
+    @typing_extensions.deprecated("Use get[T](key)")
+    def get_vector(self, arg: str, /) -> vector:
+        """Deprecated: use get[T](key)"""
 
-    def get_tensor(self, arg: str, /) -> tensor: ...
+    @typing_extensions.deprecated("Use get[T](key)")
+    def get_tensor(self, arg: str, /) -> tensor:
+        """Deprecated: use get[T](key)"""
 
-    def get_wordList(self, arg: str, /) -> wordList: ...
+    @typing_extensions.deprecated("Use get[T](key)")
+    def get_wordList(self, arg: str, /) -> wordList:
+        """Deprecated: use get[T](key)"""
 
-    def get_scalarField(self, arg: str, /) -> scalarField: ...
+    @typing_extensions.deprecated("Use get[T](key)")
+    def get_scalarField(self, arg: str, /) -> scalarField:
+        """Deprecated: use get[T](key)"""
 
-    def get_vectorField(self, arg: str, /) -> vectorField: ...
+    @typing_extensions.deprecated("Use get[T](key)")
+    def get_vectorField(self, arg: str, /) -> vectorField:
+        """Deprecated: use get[T](key)"""
 
-    def get_tensorField(self, arg: str, /) -> tensorField: ...
+    @typing_extensions.deprecated("Use get[T](key)")
+    def get_tensorField(self, arg: str, /) -> tensorField:
+        """Deprecated: use get[T](key)"""
 
-    @overload
-    def set(self, arg0: str | Pattern, arg1: Word, /) -> None: ...
-
-    @overload
-    def set(self, arg0: str | Pattern, arg1: bool, /) -> None: ...
-
-    @overload
-    def set(self, arg0: str | Pattern, arg1: float, /) -> None: ...
-
-    @overload
-    def set(self, arg0: str | Pattern, arg1: vector, /) -> None: ...
-
-    @overload
-    def set(self, arg0: str | Pattern, arg1: tensor, /) -> None: ...
-
-    @overload
-    def set(self, arg0: str | Pattern, arg1: wordList, /) -> None: ...
-
-    @overload
-    def set(self, arg0: str | Pattern, arg1: scalarField, /) -> None: ...
-
-    @overload
-    def set(self, arg0: str | Pattern, arg1: vectorField, /) -> None: ...
-
-    @overload
-    def set(self, arg0: str | Pattern, arg1: tensorField, /) -> None: ...
-
-    @overload
-    def set(self, arg0: str | Pattern, arg1: labelList, /) -> None: ...
-
-    @overload
-    def set(self, arg0: str | Pattern, arg1: dictionary, /) -> None: ...
+    def set(self, key: str | Pattern, value: str | Word | String | bool | int | float | vector | tensor | wordList | scalarField | vectorField | tensorField | labelList | dictionary) -> None:
+        """Sets the entry stored under key, replacing it if there is one"""
 
     @overload
     def add(self, arg0: entry, arg1: bool, /) -> None: ...
 
     @overload
-    def add(self, key: str | Pattern, value: Word) -> None: ...
-
-    @overload
-    def add(self, arg0: str | Pattern, arg1: float, /) -> None: ...
-
-    @overload
-    def add(self, arg0: str | Pattern, arg1: vector, /) -> None: ...
-
-    @overload
-    def add(self, arg0: str | Pattern, arg1: tensor, /) -> None: ...
-
-    @overload
-    def add(self, arg0: str | Pattern, arg1: wordList, /) -> None: ...
-
-    @overload
-    def add(self, arg0: str | Pattern, arg1: scalarField, /) -> None: ...
-
-    @overload
-    def add(self, arg0: str | Pattern, arg1: vectorField, /) -> None: ...
-
-    @overload
-    def add(self, arg0: str | Pattern, arg1: tensorField, /) -> None: ...
+    def add(self, key: str | Pattern, value: str | Word | String | bool | int | float | vector | tensor | wordList | scalarField | vectorField | tensorField | labelList | dictionary) -> None:
+        """Adds the entry under key; an entry already stored under key is kept"""
 
     def lookupSolverPerformanceScalarList(self, arg: str, /) -> list[SolverScalarPerformance]: ...
 
@@ -483,6 +472,17 @@ class Word:
     def __repr__(self) -> str: ...
 
     def __hash__(self) -> int: ...
+
+class String:
+    """
+    A quoted string value: d.set("file", String("a b.stl")) writes file "a b.stl";
+    """
+
+    def __init__(self, text: str) -> None: ...
+
+    def __str__(self) -> str: ...
+
+    def __repr__(self) -> str: ...
 
 class vector:
     @overload

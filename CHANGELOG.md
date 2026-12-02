@@ -6,8 +6,10 @@
   `"dict"`, `"label"`, `"scalar"`, `"bool"`, `"word"`, `"string"` or `"list"`
   (several tokens, e.g. `Gauss linear` or `(0 0 1)`); Switch words such as
   `yes` are `"word"`
-* add `dictionary.isPattern(key)`: whether the entry stored under `key`, spelled
-  as `toc()` spells it, is a regex key such as `"(U|k|epsilon)"`
+* add `dictionary.isPattern(key)`: whether the entry that `key` reads (as
+  `found` and `get` do) has a regex key such as `"(U|k|epsilon)"`
+* add `dictionary.keys()`: the stored keys in order, a `str` for a literal key
+  and a `Pattern` for a regex key, so `d.set(key, ...)` writes the same kind back
 * `get[T]`, `getOrDefault[T]` and the `get_*` readers raise `TypeError` for an
   entry of the wrong type instead of exiting the process with a FatalIOError;
   `get[str]` on a sub-dictionary and `subDict` on a stream entry raise
@@ -18,6 +20,15 @@
   `remove`, `get[T]` and `getOrDefault[T]` take a `Pattern` key and address that
   regex entry itself; a str key is a plain word, looked up as OpenFOAM does
   (literal, then regex keys)
+* writes are literal: `set`, `add`, `subDictOrAdd` and `remove` with a str key
+  address only the literal entry spelled so. `set("k", dictionary())` no longer
+  clears a matching `"(U|k)"` block, and `subDictOrAdd("k")` adds a literal `k`
+  instead of returning the `"(U|k)"` block
+* `set` and `add` take the same values: a `str` is read as dictionary tokens
+  (`"Gauss linear"` writes `Gauss linear;`, `"1e-6"` a number), an `int` writes
+  a label (`10000000`, not `1e+07`), a `bool` writes `true`/`false` (was `1`/`0`),
+  and add `String("a b")` for a quoted string; `add` gains `bool`, `int`, `str`,
+  `labelList` and `dictionary`
 * `subDictOrAdd` returns the sub-dictionary itself, not a copy, so entries set
   on it are kept, and raises `TypeError` if the entry is not a sub-dictionary
 * type stubs: `get[T]` returns `T` and `getOrDefault[T](key, default)` returns
@@ -32,6 +43,18 @@
   defaults, `# type: ignore[override]` on the `==` operators), so regenerated
   stubs pass mypy strict; `generate_stubs.sh` runs `uv run --no-sync` so the
   stubs describe the installed build, not a cached wheel
+
+### Deprecated
+
+Each still works and emits a `DeprecationWarning`:
+
+* `dictionary.get_word`, `get_scalar`, `get_vector`, `get_tensor`,
+  `get_wordList`, `get_scalarField`, `get_vectorField`, `get_tensorField`:
+  use `get[T](key)` (`get[Word]`, `get[float]`, `get[vector]`, ...)
+* `set`/`add` with a `Word` that is not a single word (`Word("Gauss linear")`):
+  pass a `str`
+* a str key that spells a regex entry (`remove("(U|k)")`,
+  `subDictOrAdd("(U|k)")`, `set("(U|k)", ...)`): use `Pattern("(U|k)")`
 
 ## [0.7.3] - unreleased
 

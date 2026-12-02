@@ -22,12 +22,16 @@ License
 #include "Fstream.H"
 #include "IOobject.H"
 #include "dictionaryEntry.H"
+#include "primitiveEntry.H"
 #include "entry.H"
+#include "Switch.H"
 #include "SolverPerformance.H"
 #include "List.H"
 #include <nanobind/stl/variant.h>
 #include <unordered_map>
+#include <algorithm>
 #include <functional>
+#include <type_traits>
 #include <variant>
 
 namespace nb = nanobind;
@@ -58,6 +62,21 @@ namespace Foam
     // A key from Python: a str is a plain word, a Pattern addresses the regex entry itself
     using Key = std::variant<std::string, Pattern>;
 
+    // A value from Python for set and add; nanobind tries the types in this order, first
+    // without implicit conversions: bool before label, as a Python bool is an int
+    using Value = std::variant<
+        std::string, word, string, bool, label, scalar, vector, tensor, List<word>,
+        Field<scalar>, Field<vector>, Field<tensor>, List<label>, dictionary>;
+
+    // A Python DeprecationWarning, raised as an exception if warnings are errors
+    void warnDeprecated(const std::string &message)
+    {
+        if (PyErr_WarnEx(PyExc_DeprecationWarning, message.c_str(), 1) != 0)
+        {
+            throw nb::python_error();
+        }
+    }
+
     bool isRegex(const Key &key)
     {
         return std::holds_alternative<Pattern>(key);
@@ -80,12 +99,24 @@ namespace Foam
         return isRegex(key) ? keyType(std::get<Pattern>(key)) : keyType(word(keyName(key)));
     }
 
-    // The entry stored under key as toc() spells it, or nullptr; a Pattern names only a
-    // regex entry
+    // The entry stored under key as toc() spells it, or nullptr: a Pattern names only a
+    // regex entry, a str a literal one. A str spelling a regex entry still names it, with a
+    // DeprecationWarning.
     const entry *findStored(const dictionary &dict, const Key &key)
     {
         const entry *e = dict.findEntry(word(keyName(key), false), keyType::LITERAL);
-        return (e && (!isRegex(key) || e->keyword().isPattern())) ? e : nullptr;
+        if (!e || e->keyword().isPattern() == isRegex(key))
+        {
+            return e;
+        }
+        if (isRegex(key))
+        {
+            return nullptr;
+        }
+        warnDeprecated(
+            "the str key '" + keyName(key) + "' names the regex entry \"" + keyName(key)
+          + "\"; use Pattern(\"" + keyName(key) + "\") to address it");
+        return e;
     }
 
     // The entry for key, or nullptr: a Pattern is the regex entry itself; a str matches as
@@ -170,22 +201,80 @@ namespace Foam
         return value;
     }
 
+    // The deprecated reader get_<name>(key), which warns and reads as get[<pyType>](key)
     template <class Type>
-    Type get(dictionary &dict, const std::string key)
+    auto deprecatedGetter(const std::string &name, const std::string &pyType)
     {
-        return readEntry<Type>(dict, key, "value of the requested type");
+        return [name, pyType](dictionary &dict, const std::string &key)
+        {
+            warnDeprecated(
+                "dictionary." + name + " is deprecated; use dictionary.get[" + pyType + "]");
+            return readEntry<Type>(dict, key, "value of the requested type");
+        };
     }
 
-    template <class Type>
-    void set(dictionary &dict, const Key &key, const Type T)
+    // text read as the tokens of a dictionary file: "Gauss linear" is two words
+    entry *textEntry(const keyType &k, const std::string &text)
     {
-        dict.set<Type>(toKeyType(key), T);
+        tokenList tokens;
+        try
+        {
+            ThrowingErrors guard;
+            tokens = ITstream::parse(text.c_str());
+        }
+        catch (const error &)
+        {
+            throw nb::value_error(("Cannot read '" + text + "' as dictionary tokens").c_str());
+        }
+        // The UList<token> constructor; the template one would write the list itself
+        return new primitiveEntry(k, static_cast<const UList<token> &>(tokens));
     }
 
-    template <class Type>
-    void add(dictionary &dict, const Key &key, const Type T)
+    // A single word; any other Word is read as text, with a DeprecationWarning
+    entry *wordEntry(const keyType &k, const word &w)
     {
-        dict.add<Type>(toKeyType(key), T);
+        if (w.empty() || !std::all_of(w.begin(), w.end(), word::valid))
+        {
+            warnDeprecated(
+                "the Word '" + w + "' is not a single word; pass a str to set it as text");
+            return textEntry(k, w);
+        }
+        return new primitiveEntry(k, w);
+    }
+
+    // The entry for value under key: a str is text, a bool is written true/false
+    entry *makeEntry(const dictionary &parent, const Key &key, const Value &value)
+    {
+        const keyType k = toKeyType(key);
+        return std::visit([&](const auto &v) -> entry *
+        {
+            using T = std::decay_t<decltype(v)>;
+            if constexpr (std::is_same_v<T, std::string>) return textEntry(k, v);
+            else if constexpr (std::is_same_v<T, word>) return wordEntry(k, v);
+            else if constexpr (std::is_same_v<T, bool>) return new primitiveEntry(k, Switch(v));
+            else if constexpr (std::is_same_v<T, dictionary>) return new dictionaryEntry(k, parent, v);
+            else return new primitiveEntry(k, v);
+        }, value);
+    }
+
+    // As dictionary::set, but replaces only the entry stored under key (findStored), never
+    // an entry whose regex key matches it
+    entry *setEntry(dictionary &dict, const Key &key, const Value &value)
+    {
+        const entry *old = findStored(dict, key);
+        entry *e = makeEntry(dict, key, value);
+        if (old && old->isDict())
+        {
+            // Clear so the merge of a sub-dictionary acts as an overwrite
+            const_cast<dictionary &>(old->dict()).clear();
+        }
+        return dict.add(e, true);
+    }
+
+    // As dictionary::add: an entry stored under key's spelling is kept, with a warning
+    void addEntry(dictionary &dict, const Key &key, const Value &value)
+    {
+        dict.add(makeEntry(dict, key, value), false);
     }
 
     // The kind of a single token: "bool", "label", "scalar", "string", "word", else "list"
@@ -212,10 +301,22 @@ namespace Foam
         return is.size() == 1 ? tokenType(is[0]) : "list";
     }
 
-    // Whether the entry stored under key (spelled as toc() spells it) is a regex key
+    // Whether the entry key reads (lookup) has a regex key
     bool isPattern(const dictionary &dict, const Key &key)
     {
-        return requireEntry(findStored(dict, key), key).keyword().isPattern();
+        return requireEntry(lookup(dict, key), key).keyword().isPattern();
+    }
+
+    // The keys as stored, in order: a regex key as a Pattern
+    std::vector<Key> keys(const dictionary &dict)
+    {
+        std::vector<Key> result;
+        for (const entry &e : dict)
+        {
+            const keyType &k = e.keyword();
+            result.push_back(k.isPattern() ? Key(Pattern(k)) : Key(std::string(k)));
+        }
+        return result;
     }
 
     // Helper function to lookup List<SolverPerformance<Type>> and return as std::vector
@@ -387,13 +488,17 @@ void bind_dict_introspection(DictClass &cls)
         .def("entryType", &Foam::entryType, nb::arg("key"),
              "The kind of an entry: 'dict', 'label', 'scalar', 'bool', 'word', 'string' or 'list'")
         .def("isPattern", &Foam::isPattern, nb::arg("key"),
-             "Whether the entry stored under key, spelled as toc() spells it, is a regex key")
+             "Whether the entry that key reads, as found and get do, has a regex key: "
+             "isPattern(\"k\") is True if only \"(U|k)\" matches k")
+        .def("keys", &Foam::keys,
+             "The keys in order, as stored: a str for a literal key, a Pattern for a regex key")
         .def("subDictOrAdd", [](Foam::dictionary &self, const Foam::Key &key) -> Foam::dictionary &
              {
-                 // As dictionary::subDictOrAdd, but a TypeError instead of exiting on a stream entry
-                 const Foam::entry *e = Foam::lookup(self, key);
+                 // As dictionary::subDictOrAdd, but literal (findStored) and a TypeError
+                 // instead of exiting on a stream entry
+                 const Foam::entry *e = Foam::findStored(self, key);
                  if (!e)
-                     e = self.set(Foam::toKeyType(key), Foam::dictionary());
+                     e = Foam::setEntry(self, key, Foam::dictionary());
                  if (!e->isDict())
                      throw nb::type_error(
                          ("Entry '" + Foam::keyLabel(key) + "' is not a sub-dictionary").c_str());
@@ -428,52 +533,40 @@ void bind_dict_output(DictClass &cls)
              { writeWithBanner(self, Foam::Info); });
 }
 
+// Deprecated: get[T] reads the same and takes a Pattern key
 void bind_dict_typed_reads(DictClass &cls)
 {
+    const char *doc = "Deprecated: use get[T](key)";
     cls
-        .def("get_word", &Foam::get<Foam::word>)
-        .def("get_scalar", &Foam::get<Foam::scalar>)
-        .def("get_vector", &Foam::get<Foam::vector>)
-        .def("get_tensor", &Foam::get<Foam::tensor>)
-        .def("get_wordList", &Foam::get<Foam::List<Foam::word>>)
-        .def("get_scalarField", &Foam::get<Foam::Field<Foam::scalar>>)
-        .def("get_vectorField", &Foam::get<Foam::Field<Foam::vector>>)
-        .def("get_tensorField", &Foam::get<Foam::Field<Foam::tensor>>);
+        .def("get_word", Foam::deprecatedGetter<Foam::word>("get_word", "Word"), doc)
+        .def("get_scalar", Foam::deprecatedGetter<Foam::scalar>("get_scalar", "float"), doc)
+        .def("get_vector", Foam::deprecatedGetter<Foam::vector>("get_vector", "vector"), doc)
+        .def("get_tensor", Foam::deprecatedGetter<Foam::tensor>("get_tensor", "tensor"), doc)
+        .def("get_wordList",
+             Foam::deprecatedGetter<Foam::List<Foam::word>>("get_wordList", "wordList"), doc)
+        .def("get_scalarField",
+             Foam::deprecatedGetter<Foam::Field<Foam::scalar>>("get_scalarField", "scalarField"),
+             doc)
+        .def("get_vectorField",
+             Foam::deprecatedGetter<Foam::Field<Foam::vector>>("get_vectorField", "vectorField"),
+             doc)
+        .def("get_tensorField",
+             Foam::deprecatedGetter<Foam::Field<Foam::tensor>>("get_tensorField", "tensorField"),
+             doc);
 }
 
-// nanobind tries the set overloads in this order
-void bind_dict_set(DictClass &cls)
+// set and add take the same values, through one Value variant
+void bind_dict_set_add(DictClass &cls)
 {
     cls
-        .def("set", &Foam::set<Foam::word>)
-        .def("set", &Foam::set<bool>)          // bool MUST come before scalar (bool is subtype of float in Python)
-        .def("set", &Foam::set<Foam::scalar>)
-        .def("set", &Foam::set<Foam::vector>)
-        .def("set", &Foam::set<Foam::tensor>)
-        .def("set", &Foam::set<Foam::List<Foam::word>>)
-        .def("set", &Foam::set<Foam::Field<Foam::scalar>>)
-        .def("set", &Foam::set<Foam::Field<Foam::vector>>)
-        .def("set", &Foam::set<Foam::Field<Foam::tensor>>)
-        .def("set", &Foam::set<Foam::List<Foam::label>>)
-        .def("set", [](Foam::dictionary &self, const Foam::Key &key, const Foam::dictionary& subDict)
-             { self.set(Foam::toKeyType(key), subDict); });
-}
-
-// nanobind tries the add overloads in this order
-void bind_dict_add(DictClass &cls)
-{
-    cls
+        .def("set", [](Foam::dictionary &self, const Foam::Key &key, const Foam::Value &value)
+             { Foam::setEntry(self, key, value); },
+             nb::arg("key"), nb::arg("value"),
+             "Sets the entry stored under key, replacing it if there is one")
         .def("add", [](Foam::dictionary &self, const Foam::entry &e, bool merge)
              { self.add(e, merge); })
-        .def("add", [](Foam::dictionary &self, const Foam::Key &key, const Foam::word& value)
-             { Foam::add<Foam::word>(self, key, value); }, nb::arg("key"), nb::arg("value"))
-        .def("add", &Foam::add<Foam::scalar>)
-        .def("add", &Foam::add<Foam::vector>)
-        .def("add", &Foam::add<Foam::tensor>)
-        .def("add", &Foam::add<Foam::List<Foam::word>>)
-        .def("add", &Foam::add<Foam::Field<Foam::scalar>>)
-        .def("add", &Foam::add<Foam::Field<Foam::vector>>)
-        .def("add", &Foam::add<Foam::Field<Foam::tensor>>);
+        .def("add", &Foam::addEntry, nb::arg("key"), nb::arg("value"),
+             "Adds the entry under key; an entry already stored under key is kept");
 }
 
 void bind_dict_solver_performance(DictClass &cls)
@@ -549,13 +642,25 @@ void bindDict(nanobind::module_ &m)
 
     // The groups keep the original registration order: nanobind tries the
     // overloads of a method in the order they were registered
-    DictClass cls(m, "dictionary");
+    DictClass cls(m, "dictionary", R"doc(An OpenFOAM dictionary.
+
+Keys: a str is a plain word, Pattern("(U|k)") a regex key (written quoted).
+- Reads (found, isDict, subDict, entryType, isPattern, get[T], getOrDefault[T])
+  match as OpenFOAM does: a str finds the literal entry, else the first regex
+  entry that matches it; a Pattern finds only the regex entry spelled so.
+- Writes and removal (set, add, subDictOrAdd, remove) are literal: a str
+  addresses only the literal entry spelled exactly so, a Pattern only the regex
+  entry; set("k", ...) never touches a "(U|k)" entry.
+
+Values for set and add: str is text read as dictionary tokens ("Gauss linear"
+is two words, "1e-6" a number), Word a single word, String a quoted string,
+bool true/false, int a label, float a scalar, vector, tensor, wordList,
+scalarField, vectorField, tensorField, labelList or a dictionary.)doc");
     bind_dict_construction(cls);
     bind_dict_introspection(cls);
     bind_dict_output(cls);
     bind_dict_typed_reads(cls);
-    bind_dict_set(cls);
-    bind_dict_add(cls);
+    bind_dict_set_add(cls);
     bind_dict_solver_performance(cls);
     bind_dict_get_proxies(m, cls);
 
