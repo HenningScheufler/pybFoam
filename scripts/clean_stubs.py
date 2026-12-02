@@ -127,14 +127,14 @@ TYPE_REPLACEMENTS = {
 CURATED_SIGNATURES: list[tuple[str, str]] = [
     # dictionary.entryType returns one of a fixed set of kinds
     (
-        r"def entryType\(self, key: str\) -> str:",
-        'def entryType(self, key: str) -> typing.Literal["dict", "label", "scalar", '
+        r"def entryType\(self, key: str \| Pattern\) -> str:",
+        'def entryType(self, key: str | Pattern) -> typing.Literal["dict", "label", "scalar", '
         '"bool", "word", "string", "list"]:',
     ),
     # d.get[T](key) -> T and d.getOrDefault[T](key, default) -> T | type(default)
     (
         r"(class DictionaryGetProxy:\n\s+def __getitem__\(self, arg): object(, /\)) -> object:",
-        r"\1: type[_T]\2 -> typing.Callable[[str], _T]:",
+        r"\1: type[_T]\2 -> typing.Callable[[str | Pattern], _T]:",
     ),
     (
         r"(class DictionaryGetOrDefaultProxy:\n\s+def __getitem__\(self, arg): object(, /\)) "
@@ -148,7 +148,7 @@ CURATED_SIGNATURES: list[tuple[str, str]] = [
         '_T_co = typing.TypeVar("_T_co", covariant=True)\n'
         '_D = typing.TypeVar("_D")\n\n'
         "class _GetOrDefault(typing.Protocol[_T_co]):\n"
-        "    def __call__(self, key: str, default_value: _D) -> _T_co | _D: ...\n\n"
+        "    def __call__(self, key: str | Pattern, default_value: _D) -> _T_co | _D: ...\n\n"
         "class DictionaryGetProxy:",
     ),
     # IOobject takes plain str for its name and instance (implicit conversion)

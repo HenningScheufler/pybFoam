@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from pybFoam import Word, dictionary, vector
+from pybFoam import Pattern, Word, dictionary, vector
 
 
 def entry_text(text: str) -> Word:
@@ -31,7 +31,7 @@ def d() -> dictionary:
     d.set("nu", entry_text("[0 2 -1 0 0 0 0] 1e-05"))
     solvers = dictionary()
     solvers.set("p", solver_dict("GAMG"))
-    solvers.set('"(U|k|epsilon)"', solver_dict("smoothSolver"))
+    solvers.set(Pattern("(U|k|epsilon)"), solver_dict("smoothSolver"))
     d.set("solvers", solvers)
     return d
 
@@ -80,28 +80,37 @@ def test_is_pattern_missing_key_raises_key_error(d: dictionary) -> None:
         d.isPattern("k")
 
 
-def test_set_with_quoted_key_adds_regex_key() -> None:
+def test_pattern_compares_and_prints_as_its_regex() -> None:
+    assert Pattern("(U|k)") == "(U|k)"
+    assert Pattern("(U|k)") == Pattern("(U|k)")
+    assert Pattern("(U|k)") != Pattern("U.*")
+    assert str(Pattern("(U|k)")) == "(U|k)"
+    assert repr(Pattern("(U|k)")) == "Pattern('(U|k)')"
+    assert hash(Pattern("(U|k)")) == hash("(U|k)")
+
+
+def test_set_with_pattern_adds_regex_key() -> None:
     d = dictionary()
-    d.set('"(a|b)"', Word("x"))
+    d.set(Pattern("(a|b)"), Word("x"))
     assert d.toc().list() == ["(a|b)"]
     assert d.isPattern("(a|b)")
     assert d.get[str]("b") == "x"
 
 
-def test_quoted_key_addresses_regex_entry(d: dictionary) -> None:
+def test_pattern_addresses_regex_entry(d: dictionary) -> None:
     solvers = d.subDict("solvers")
-    assert solvers.found('"(U|k|epsilon)"')
-    assert solvers.isDict('"(U|k|epsilon)"')
-    assert solvers.entryType('"(U|k|epsilon)"') == "dict"
-    assert solvers.subDict('"(U|k|epsilon)"').get[str]("solver") == "smoothSolver"
-    assert not solvers.found('"p"')
+    assert solvers.found(Pattern("(U|k|epsilon)"))
+    assert solvers.isDict(Pattern("(U|k|epsilon)"))
+    assert solvers.entryType(Pattern("(U|k|epsilon)")) == "dict"
+    assert solvers.subDict(Pattern("(U|k|epsilon)")).get[str]("solver") == "smoothSolver"
+    assert not solvers.found(Pattern("p"))
 
 
-def test_quoted_key_reads_regex_stream_entry() -> None:
+def test_pattern_reads_regex_stream_entry() -> None:
     d = dictionary()
-    d.set('"(a|b)"', 2.0)
-    assert d.get[float]('"(a|b)"') == 2.0
-    assert d.getOrDefault[float]('"(c|d)"', 1.0) == 1.0
+    d.set(Pattern("(a|b)"), 2.0)
+    assert d.get[float](Pattern("(a|b)")) == 2.0
+    assert d.getOrDefault[float](Pattern("(c|d)"), 1.0) == 1.0
 
 
 def write_and_read(d: dictionary, path: Path) -> tuple[str, dictionary]:
@@ -112,11 +121,11 @@ def write_and_read(d: dictionary, path: Path) -> tuple[str, dictionary]:
 
 @pytest.mark.parametrize(("pattern", "matches"), [("(U|k)", ["U", "k"]), ("U.*", ["U", "Ux"])])
 @pytest.mark.parametrize("method", ["set", "add"])
-def test_quoted_scalar_key_is_written_and_read_back_as_regex(
+def test_pattern_scalar_key_is_written_and_read_back_as_regex(
     tmp_path: Path, method: str, pattern: str, matches: list[str]
 ) -> None:
     d = dictionary()
-    getattr(d, method)(f'"{pattern}"', 0.7)
+    getattr(d, method)(Pattern(pattern), 0.7)
     text, read_back = write_and_read(d, tmp_path / "dict")
     assert f'"{pattern}"' in text
     assert read_back.isPattern(pattern)
@@ -124,31 +133,108 @@ def test_quoted_scalar_key_is_written_and_read_back_as_regex(
         assert read_back.get[float](key) == 0.7
 
 
-def test_quoted_key_sub_dict_or_add_adds_regex_sub_dict(tmp_path: Path) -> None:
+def test_pattern_sub_dict_or_add_adds_regex_sub_dict(tmp_path: Path) -> None:
     d = dictionary()
-    d.subDictOrAdd('"(V|W)"').set("solver", Word("PCG"))
+    d.subDictOrAdd(Pattern("(V|W)")).set("solver", Word("PCG"))
     assert d.isPattern("(V|W)")
-    assert d.subDictOrAdd('"(V|W)"').get[str]("solver") == "PCG"
+    assert d.subDictOrAdd(Pattern("(V|W)")).get[str]("solver") == "PCG"
     text, read_back = write_and_read(d, tmp_path / "dict")
     assert '"(V|W)"' in text
     assert read_back.subDict("W").get[str]("solver") == "PCG"
 
 
-def test_quoted_key_sub_dict_or_add_on_stream_entry_raises_type_error() -> None:
+def test_pattern_sub_dict_or_add_on_stream_entry_raises_type_error() -> None:
     d = dictionary()
-    d.set('"(V|W)"', 0.7)
+    d.set(Pattern("(V|W)"), 0.7)
     with pytest.raises(TypeError):
-        d.subDictOrAdd('"(V|W)"')
+        d.subDictOrAdd(Pattern("(V|W)"))
 
 
-def test_unquoted_key_stays_literal(tmp_path: Path) -> None:
+@pytest.fixture
+def regex_file(tmp_path: Path) -> dictionary:
+    """A dictionary read back from a file with the regex entries "(U|k)" 0.7 and
+    "(V|W)" { solver PCG; }"""
+    d = dictionary()
+    d.set(Pattern("(U|k)"), 0.7)
+    d.set(Pattern("(V|W)"), solver_dict("PCG"))
+    text, read_back = write_and_read(d, tmp_path / "dict")
+    assert '"(U|k)"' in text
+    assert '"(V|W)"' in text
+    return read_back
+
+
+def test_pattern_finds_regex_entries_read_from_file(regex_file: dictionary) -> None:
+    assert regex_file.found(Pattern("(U|k)"))
+    assert regex_file.isPattern(Pattern("(U|k)"))
+    assert not regex_file.isDict(Pattern("(U|k)"))
+    assert regex_file.isDict(Pattern("(V|W)"))
+    assert regex_file.entryType(Pattern("(U|k)")) == "scalar"
+    assert regex_file.entryType(Pattern("(V|W)")) == "dict"
+    assert not regex_file.found(Pattern("U"))
+
+
+def test_pattern_reads_regex_entries_read_from_file(regex_file: dictionary) -> None:
+    assert regex_file.get[float](Pattern("(U|k)")) == 0.7
+    assert regex_file.getOrDefault[float](Pattern("(U|k)"), 1.0) == 0.7
+    assert regex_file.subDict(Pattern("(V|W)")).get[str]("solver") == "PCG"
+    assert regex_file.subDictOrAdd(Pattern("(V|W)")).get[str]("solver") == "PCG"
+    assert regex_file.get[float]("k") == 0.7
+    assert regex_file.subDict("W").get[str]("solver") == "PCG"
+
+
+def test_pattern_removes_regex_entry_read_from_file(regex_file: dictionary) -> None:
+    assert regex_file.remove(Pattern("(U|k)"))
+    assert not regex_file.found("k")
+    assert not regex_file.remove(Pattern("(U|k)"))
+
+
+def test_pattern_does_not_name_a_literal_entry() -> None:
     d = dictionary()
     d.set("U.*", 0.7)
+    assert not d.found(Pattern("U.*"))
+    assert d.getOrDefault[float](Pattern("U.*"), 1.0) == 1.0
+    assert not d.remove(Pattern("U.*"))
+    with pytest.raises(KeyError):
+        d.get[float](Pattern("U.*"))
+
+
+@pytest.mark.parametrize("method", ["set", "add"])
+def test_str_key_with_regex_characters_stays_literal(tmp_path: Path, method: str) -> None:
+    d = dictionary()
+    getattr(d, method)("U.*", 0.7)
     assert not d.isPattern("U.*")
     text, read_back = write_and_read(d, tmp_path / "dict")
     assert '"U.*"' not in text
     assert read_back.get[float]("U.*") == 0.7
     assert not read_back.found("U")
+
+
+@pytest.fixture
+def literal_file(tmp_path: Path) -> dictionary:
+    """A dictionary read back from a file with the literal entries U.* 0.7 and
+    V.* { solver PCG; }, set through str keys"""
+    d = dictionary()
+    d.set("U.*", 0.7)
+    d.subDictOrAdd("V.*").set("solver", Word("PCG"))
+    text, read_back = write_and_read(d, tmp_path / "dict")
+    assert '"' not in text.split("*/", 1)[1]
+    return read_back
+
+
+def test_str_key_with_regex_characters_reads_literal_entry(literal_file: dictionary) -> None:
+    assert not literal_file.isPattern("U.*")
+    assert not literal_file.isPattern("V.*")
+    assert literal_file.found("U.*")
+    assert not literal_file.found("U")
+    assert literal_file.isDict("V.*")
+    assert not literal_file.isDict("Vx")
+    assert literal_file.entryType("U.*") == "scalar"
+    assert literal_file.get[float]("U.*") == 0.7
+    assert literal_file.getOrDefault[float]("Ux", 1.0) == 1.0
+    assert literal_file.subDict("V.*").get[str]("solver") == "PCG"
+    assert literal_file.subDictOrAdd("V.*").get[str]("solver") == "PCG"
+    assert literal_file.remove("U.*")
+    assert literal_file.toc().list() == ["V.*"]
 
 
 @pytest.mark.parametrize(

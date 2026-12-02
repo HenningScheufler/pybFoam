@@ -25,8 +25,10 @@ License
 #include "entry.H"
 #include "SolverPerformance.H"
 #include "List.H"
+#include <nanobind/stl/variant.h>
 #include <unordered_map>
 #include <functional>
+#include <variant>
 
 namespace nb = nanobind;
 
@@ -45,40 +47,60 @@ namespace Foam
         return dict;
     }
 
-    bool isQuoted(const std::string &key)
+    // A regex key, written quoted in a dictionary file: Python's Pattern("(U|k)")
+    struct Pattern : keyType
     {
-        return key.size() > 1 && key.front() == '"' && key.back() == '"';
+        explicit Pattern(const std::string &regex)
+            : keyType(regex, keyType::REGEX)
+        {}
+    };
+
+    // A key from Python: a str is a plain word, a Pattern addresses the regex entry itself
+    using Key = std::variant<std::string, Pattern>;
+
+    bool isRegex(const Key &key)
+    {
+        return std::holds_alternative<Pattern>(key);
     }
 
-    // A quoted key ("(U|k|epsilon)") is a regex key, as in a dictionary file
-    keyType toKeyType(const std::string &key)
+    // The key as toc() spells it: a Pattern without its quotes
+    const std::string &keyName(const Key &key)
     {
-        if (isQuoted(key))
-        {
-            return keyType(key.substr(1, key.size() - 2), keyType::REGEX);
-        }
-        return keyType(word(key));
+        return std::visit([](const auto &k) -> const std::string & { return k; }, key);
     }
 
-    // The entry for key, or nullptr: a quoted key is the regex entry itself, as written in a
-    // file; any other key matches as in dictionary::findEntry (literal, then regex keys)
-    const entry *lookup(const dictionary &dict, const std::string &key)
+    // The key as a dictionary file writes it, for error messages
+    std::string keyLabel(const Key &key)
     {
-        if (isQuoted(key))
-        {
-            const entry *e =
-                dict.findEntry(word(key.substr(1, key.size() - 2), false), keyType::LITERAL);
-            return (e && e->keyword().isPattern()) ? e : nullptr;
-        }
-        return dict.findEntry(word(key));
+        return isRegex(key) ? '"' + keyName(key) + '"' : keyName(key);
+    }
+
+    keyType toKeyType(const Key &key)
+    {
+        return isRegex(key) ? keyType(std::get<Pattern>(key)) : keyType(word(keyName(key)));
+    }
+
+    // The entry stored under key as toc() spells it, or nullptr; a Pattern names only a
+    // regex entry
+    const entry *findStored(const dictionary &dict, const Key &key)
+    {
+        const entry *e = dict.findEntry(word(keyName(key), false), keyType::LITERAL);
+        return (e && (!isRegex(key) || e->keyword().isPattern())) ? e : nullptr;
+    }
+
+    // The entry for key, or nullptr: a Pattern is the regex entry itself; a str matches as
+    // in dictionary::findEntry (literal, then regex keys)
+    const entry *lookup(const dictionary &dict, const Key &key)
+    {
+        return isRegex(key) ? findStored(dict, key) : dict.findEntry(word(keyName(key)));
     }
 
     // e, which was looked up under key; a Python KeyError if there is none
-    const entry &requireEntry(const entry *e, const std::string &key)
+    const entry &requireEntry(const entry *e, const Key &key)
     {
         if (!e)
         {
-            throw nb::key_error(("Key '" + key + "' not found in dictionary").c_str());
+            throw nb::key_error(("Key '" + keyLabel(key) + "' not found in dictionary").c_str());
         }
         return *e;
     }
@@ -129,20 +151,21 @@ namespace Foam
     // would exit. Unlike dictionary::get, the excess-token check does not std::exit when
     // no argList was constructed.
     template <class Type>
-    Type readEntry(const dictionary &dict, const std::string &key, const std::string &typeName)
+    Type readEntry(const dictionary &dict, const Key &key, const std::string &typeName)
     {
         const entry &e = requireEntry(lookup(dict, key), key);
         if (!e.isStream())
         {
             throw nb::type_error(
-                ("Entry '" + key + "' is a sub-dictionary, not a " + typeName).c_str());
+                ("Entry '" + keyLabel(key) + "' is a sub-dictionary, not a " + typeName).c_str());
         }
         ITstream &is = e.stream();
         Type value;
         if (!tryRead(is, value))
         {
             throw nb::type_error(
-                ("Entry '" + key + "' = '" + is.toString() + "' is not a " + typeName).c_str());
+                ("Entry '" + keyLabel(key) + "' = '" + is.toString() + "' is not a " + typeName)
+                    .c_str());
         }
         return value;
     }
@@ -154,13 +177,13 @@ namespace Foam
     }
 
     template <class Type>
-    void set(dictionary &dict, const std::string key, const Type T)
+    void set(dictionary &dict, const Key &key, const Type T)
     {
         dict.set<Type>(toKeyType(key), T);
     }
 
     template <class Type>
-    void add(dictionary &dict, const std::string key, const Type T)
+    void add(dictionary &dict, const Key &key, const Type T)
     {
         dict.add<Type>(toKeyType(key), T);
     }
@@ -178,7 +201,7 @@ namespace Foam
 
     // The kind of a stream entry, from its tokens: "label", "scalar", "bool", "word",
     // "string", or "list" for anything that is not a single such token
-    std::string entryType(const dictionary &dict, const std::string &key)
+    std::string entryType(const dictionary &dict, const Key &key)
     {
         const entry &e = requireEntry(lookup(dict, key), key);
         if (e.isDict())
@@ -190,10 +213,9 @@ namespace Foam
     }
 
     // Whether the entry stored under key (spelled as toc() spells it) is a regex key
-    bool isPattern(const dictionary &dict, const std::string &key)
+    bool isPattern(const dictionary &dict, const Key &key)
     {
-        const entry *e = dict.findEntry(word(key, false), keyType::LITERAL);
-        return requireEntry(e, key).keyword().isPattern();
+        return requireEntry(findStored(dict, key), key).keyword().isPattern();
     }
 
     // Helper function to lookup List<SolverPerformance<Type>> and return as std::vector
@@ -241,7 +263,7 @@ namespace Foam
 class DictionaryGetProxy
 {
 public:
-    using GetterFunc = std::function<nb::object(Foam::dictionary &, const std::string &)>;
+    using GetterFunc = std::function<nb::object(Foam::dictionary &, const Foam::Key &)>;
     static std::unordered_map<std::string, GetterFunc> &type_registry()
     {
         static std::unordered_map<std::string, GetterFunc> reg;
@@ -270,7 +292,7 @@ public:
             GetterFunc func;
             TypeCaller(Foam::dictionary &d, GetterFunc f) : dict(d), func(f) {}
 
-            nb::object operator()(const std::string &key) const
+            nb::object operator()(const Foam::Key &key) const
             {
                 Foam::requireEntry(Foam::lookup(dict, key), key);
                 return func(dict, key);
@@ -283,7 +305,7 @@ public:
     template <typename T>
     static void register_type(const std::string &py_name)
     {
-        type_registry()[py_name] = [py_name](Foam::dictionary &d, const std::string &key)
+        type_registry()[py_name] = [py_name](Foam::dictionary &d, const Foam::Key &key)
         {
             return nb::cast(Foam::readEntry<T>(d, key, py_name));
         };
@@ -306,7 +328,7 @@ public:
             GetterFunc func;
             TypeCaller(Foam::dictionary &d, GetterFunc f) : dict(d), func(f) {}
 
-            nb::object operator()(const std::string &key, nb::object default_value) const
+            nb::object operator()(const Foam::Key &key, nb::object default_value) const
             {
                 if (!Foam::lookup(dict, key))
                 {
@@ -345,19 +367,20 @@ void bind_dict_introspection(DictClass &cls)
     cls
         .def("toc", &Foam::dictionary::toc)
         .def("clear", &Foam::dictionary::clear)
-        .def("found", [](const Foam::dictionary &self, const std::string key)
+        .def("found", [](const Foam::dictionary &self, const Foam::Key &key)
              { return Foam::lookup(self, key) != nullptr; })
-        .def("isDict", [](const Foam::dictionary &self, const std::string key)
+        .def("isDict", [](const Foam::dictionary &self, const Foam::Key &key)
              {
                  const Foam::entry *e = Foam::lookup(self, key);
                  return e && e->isDict();
              })
-        .def("subDict", [](Foam::dictionary &self, const std::string key)
+        .def("subDict", [](Foam::dictionary &self, const Foam::Key &key)
              {
                  // subDict() aborts on a stream entry, which no error mode can catch
                  const Foam::entry &e = Foam::requireEntry(Foam::lookup(self, key), key);
                  if (!e.isDict())
-                     throw nb::type_error(("Entry '" + key + "' is not a sub-dictionary").c_str());
+                     throw nb::type_error(
+                         ("Entry '" + Foam::keyLabel(key) + "' is not a sub-dictionary").c_str());
                  return const_cast<Foam::dictionary *>(&e.dict());
              },
              nb::rv_policy::reference_internal)
@@ -365,21 +388,23 @@ void bind_dict_introspection(DictClass &cls)
              "The kind of an entry: 'dict', 'label', 'scalar', 'bool', 'word', 'string' or 'list'")
         .def("isPattern", &Foam::isPattern, nb::arg("key"),
              "Whether the entry stored under key, spelled as toc() spells it, is a regex key")
-        .def("subDictOrAdd", [](Foam::dictionary &self, const std::string key) -> Foam::dictionary &
+        .def("subDictOrAdd", [](Foam::dictionary &self, const Foam::Key &key) -> Foam::dictionary &
              {
-                 if (!Foam::isQuoted(key))
-                     return self.subDictOrAdd(Foam::word(key));
-                 // A quoted key is the regex entry itself, as in set and subDict
+                 // As dictionary::subDictOrAdd, but a TypeError instead of exiting on a stream entry
                  const Foam::entry *e = Foam::lookup(self, key);
                  if (!e)
                      e = self.set(Foam::toKeyType(key), Foam::dictionary());
                  if (!e->isDict())
-                     throw nb::type_error(("Entry '" + key + "' is not a sub-dictionary").c_str());
+                     throw nb::type_error(
+                         ("Entry '" + Foam::keyLabel(key) + "' is not a sub-dictionary").c_str());
                  return const_cast<Foam::dictionary &>(e->dict());
              },
              nb::rv_policy::reference_internal)
-        .def("remove", [](Foam::dictionary &self, const std::string key)
-             { return self.remove(Foam::word(key)); });
+        .def("remove", [](Foam::dictionary &self, const Foam::Key &key)
+             {
+                 const Foam::entry *e = Foam::findStored(self, key);
+                 return e && self.remove(e->keyword());
+             });
 }
 
 // Writes dict to os between the OpenFOAM banner and dividers
@@ -430,7 +455,7 @@ void bind_dict_set(DictClass &cls)
         .def("set", &Foam::set<Foam::Field<Foam::vector>>)
         .def("set", &Foam::set<Foam::Field<Foam::tensor>>)
         .def("set", &Foam::set<Foam::List<Foam::label>>)
-        .def("set", [](Foam::dictionary &self, const std::string key, const Foam::dictionary& subDict)
+        .def("set", [](Foam::dictionary &self, const Foam::Key &key, const Foam::dictionary& subDict)
              { self.set(Foam::toKeyType(key), subDict); });
 }
 
@@ -440,7 +465,7 @@ void bind_dict_add(DictClass &cls)
     cls
         .def("add", [](Foam::dictionary &self, const Foam::entry &e, bool merge)
              { self.add(e, merge); })
-        .def("add", [](Foam::dictionary &self, const std::string &key, const Foam::word& value)
+        .def("add", [](Foam::dictionary &self, const Foam::Key &key, const Foam::word& value)
              { Foam::add<Foam::word>(self, key, value); }, nb::arg("key"), nb::arg("value"))
         .def("add", &Foam::add<Foam::scalar>)
         .def("add", &Foam::add<Foam::vector>)
@@ -478,12 +503,13 @@ void bind_dict_get_proxies(nb::module_ &m, DictClass &cls)
 // The Python types T that dict.get[T] and dict.getOrDefault[T] accept
 void register_dict_get_types()
 {
-    DictionaryGetProxy::type_registry()["str"] = [](Foam::dictionary &d, const std::string &key)
+    DictionaryGetProxy::type_registry()["str"] = [](Foam::dictionary &d, const Foam::Key &key)
     {
         auto *entry = Foam::lookup(d, key);
         if (entry->isDict())
         {
-            throw nb::type_error(("Entry '" + key + "' is a sub-dictionary, not a str").c_str());
+            throw nb::type_error(
+                ("Entry '" + Foam::keyLabel(key) + "' is a sub-dictionary, not a str").c_str());
         }
         return nb::cast(entry->stream().toString());
     };
@@ -507,6 +533,17 @@ void bindDict(nanobind::module_ &m)
         .def(nb::init<const Foam::word &>())
         .def("__init__", [](Foam::keyType *self, const std::string &str)
              { new (self) Foam::keyType(Foam::word(str)); });
+
+    nb::class_<Foam::Pattern, Foam::keyType>(m, "Pattern",
+        "A regex key, written quoted in a dictionary file: d.set(Pattern(\"(U|k)\"), 0.7)")
+        .def(nb::init<const std::string &>(), nb::arg("regex"))
+        .def("__str__", [](const Foam::Pattern &self) { return std::string(self); })
+        .def("__repr__", [](const Foam::Pattern &self)
+             { return nb::str("Pattern({!r})").format(std::string(self)); })
+        .def("__eq__", [](const Foam::Pattern &self, const Foam::Key &other)
+             { return std::string(self) == Foam::keyName(other); }, nb::is_operator())
+        .def("__hash__", [](const Foam::Pattern &self)
+             { return nb::hash(nb::str(self.c_str())); });
 
     nb::class_<Foam::entry>(m, "entry");
 

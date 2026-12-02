@@ -12,12 +12,14 @@
   entry of the wrong type instead of exiting the process with a FatalIOError;
   `get[str]` on a sub-dictionary and `subDict` on a stream entry raise
   `TypeError`, and `subDict` on a missing key raises `KeyError`
-* a quoted key (`'"(U|k)"'`) is a regex key, as in a dictionary file: `set`/`add`
-  add one, and `found`, `isDict`, `subDict`, `entryType`, `get[T]` and
-  `getOrDefault[T]` address that regex entry itself
-* `subDictOrAdd('"(V|W)"')` adds a regex sub-dictionary, as `set` does, and
-  raises `TypeError` if that entry is not a sub-dictionary; `subDictOrAdd` now
-  returns the sub-dictionary itself, not a copy, so entries set on it are kept
+* add `Pattern`, a regex key written quoted in a dictionary file:
+  `d.set(Pattern("(U|k)"), 0.7)` writes `"(U|k)" 0.7;`. `set`, `add`,
+  `subDictOrAdd`, `subDict`, `found`, `isDict`, `entryType`, `isPattern`,
+  `remove`, `get[T]` and `getOrDefault[T]` take a `Pattern` key and address that
+  regex entry itself; a str key is a plain word, looked up as OpenFOAM does
+  (literal, then regex keys)
+* `subDictOrAdd` returns the sub-dictionary itself, not a copy, so entries set
+  on it are kept, and raises `TypeError` if the entry is not a sub-dictionary
 * type stubs: `get[T]` returns `T` and `getOrDefault[T](key, default)` returns
   `T | type(default)` for mypy
 * add `fvMatrix == rhs` (and on `tmp_fvMatrix`), OpenFOAM's equation operator:
