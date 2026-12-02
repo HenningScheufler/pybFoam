@@ -54,65 +54,29 @@ void add_fvMatrix_eq(Cls& cls)
 }
 
 
-template<class Type>
-nb::class_< fvMatrix<Type>>
-declare_fvMatrix(nb::module_ &m, std::string className)
+// A + B and A - B, A being fvMatrix or tmp<fvMatrix> (Lhs) and B a matrix of
+// the same kind, of the other kind (Other) or a tmp vol field; every overload
+// returns a new tmp_fvMatrix.
+template<class Type, class Lhs, class Other, class Cls>
+void add_fvMatrix_arith(Cls& cls)
 {
-    std::string tmp_fvMatrixClass = "tmp_" + className;
-    auto tmpFvMatrixClass = nb::class_< tmp<fvMatrix<Type>>>(m, tmp_fvMatrixClass.c_str());
-    tmpFvMatrixClass
-        .def("__add__", []
-        (
-            const tmp<fvMatrix<Type>>& rhs,
-            const tmp<fvMatrix<Type>>& lhs
-        )
-        {
-            return rhs + lhs;
-        })
-        .def("__add__", []
-        (
-            const tmp<fvMatrix<Type>>& rhs,
-            const fvMatrix<Type>& lhs
-        )
-        {
-            return rhs + lhs;
-        })
-        .def("__add__", []
-        (
-            const tmp<fvMatrix<Type>>& rhs,
-            const tmp<GeometricField<Type, fvPatchField, volMesh>>& lhs
-        )
-        {
-            return rhs + lhs;
-        })
-        .def("__sub__", []
-        (
-            const tmp<fvMatrix<Type>>& rhs,
-            const tmp<fvMatrix<Type>>& lhs
-        )
-        {
-            return rhs - lhs;
-        })
-        .def("__sub__", []
-        (
-            const tmp<fvMatrix<Type>>& rhs,
-            const fvMatrix<Type>& lhs
-        )
-        {
-            return rhs - lhs;
-        })
-        .def("__sub__", []
-        (
-            const tmp<fvMatrix<Type>>& rhs,
-            const tmp<GeometricField<Type, fvPatchField, volMesh>>& lhs
-        )
-        {
-            return rhs - lhs;
-        })
-        ;
-    add_fvMatrix_eq<Type, tmp<fvMatrix<Type>>>(tmpFvMatrixClass);
+    using tmpVF = tmp<GeometricField<Type, fvPatchField, volMesh>>;
 
-    auto fvMatrixClass = nb::class_<fvMatrix<Type>>(m, className.c_str())
+    cls
+        .def("__add__", [](const Lhs& rhs, const Lhs& lhs) { return rhs + lhs; })
+        .def("__add__", [](const Lhs& rhs, const Other& lhs) { return rhs + lhs; })
+        .def("__add__", [](const Lhs& rhs, const tmpVF& lhs) { return rhs + lhs; })
+        .def("__sub__", [](const Lhs& rhs, const Lhs& lhs) { return rhs - lhs; })
+        .def("__sub__", [](const Lhs& rhs, const Other& lhs) { return rhs - lhs; })
+        .def("__sub__", [](const Lhs& rhs, const tmpVF& lhs) { return rhs - lhs; });
+}
+
+
+// solve, relax, and the matrix coefficients and derived fields
+template<class Type, class Cls>
+void add_fvMatrix_methods(Cls& cls)
+{
+    cls
         .def(nb::init<const fvMatrix<Type>&>())
         .def(nb::init<tmp<fvMatrix<Type>>>())
         .def("solve", [](fvMatrix<Type> &self)
@@ -140,61 +104,28 @@ declare_fvMatrix(nb::module_ &m, std::string className)
         .def("source", [](fvMatrix<Type>& self) -> Field<Type>&
         {
             return self.source();
-        }, nb::rv_policy::reference_internal)
-        .def("__add__", []
-        (
-            const fvMatrix<Type>& rhs,
-            const fvMatrix<Type>& lhs
-        )
-        {
-            return rhs + lhs;
-        })
-        .def("__add__", []
-        (
-            const fvMatrix<Type>& rhs,
-            const tmp<fvMatrix<Type>>& lhs
-        )
-        {
-            return rhs + lhs;
-        })
-        .def("__add__", []
-        (
-            const fvMatrix<Type>& rhs,
-            const tmp<GeometricField<Type, fvPatchField, volMesh>>& lhs
-        )
-        {
-            return rhs + lhs;
-        })
-        .def("__sub__", []
-        (
-            const fvMatrix<Type>& rhs,
-            const fvMatrix<Type>& lhs
-        )
-        {
-            return rhs - lhs;
-        })
-        .def("__sub__", []
-        (
-            const fvMatrix<Type>& rhs,
-            const tmp<fvMatrix<Type>>& lhs
-        )
-        {
-            return rhs - lhs;
-        })
-        .def("__sub__", []
-        (
-            const fvMatrix<Type>& rhs,
-            const tmp<GeometricField<Type, fvPatchField, volMesh>>& lhs
-        )
-        {
-            return rhs - lhs;
-        })
-        ;
+        }, nb::rv_policy::reference_internal);
+}
 
-    add_fvMatrix_eq<Type, fvMatrix<Type>>(fvMatrixClass);
+
+template<class Type>
+nb::class_< fvMatrix<Type>>
+declare_fvMatrix(nb::module_ &m, std::string className)
+{
+    using FvMatrix = fvMatrix<Type>;
+    using TmpFvMatrix = tmp<fvMatrix<Type>>;
+
+    std::string tmp_fvMatrixClass = "tmp_" + className;
+    auto tmpFvMatrixClass = nb::class_<TmpFvMatrix>(m, tmp_fvMatrixClass.c_str());
+    add_fvMatrix_arith<Type, TmpFvMatrix, FvMatrix>(tmpFvMatrixClass);
+    add_fvMatrix_eq<Type, TmpFvMatrix>(tmpFvMatrixClass);
+
+    auto fvMatrixClass = nb::class_<FvMatrix>(m, className.c_str());
+    add_fvMatrix_methods<Type>(fvMatrixClass);
+    add_fvMatrix_arith<Type, FvMatrix, TmpFvMatrix>(fvMatrixClass);
+    add_fvMatrix_eq<Type, FvMatrix>(fvMatrixClass);
 
     return fvMatrixClass;
-
 }
 
 template<class Type>
