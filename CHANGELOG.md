@@ -28,7 +28,7 @@
   stubs pass mypy strict; `generate_stubs.sh` runs `uv run --no-sync` so the
   stubs describe the installed build, not a cached wheel
 
-## [0.7.3]
+## [0.7.3] - unreleased
 
 * add a `region` keyword to `createMesh(time, ...)` and `fvMesh(time, ...)`
   (default `"region0"`): opens constant/<region>/polyMesh as OpenFOAM's
@@ -49,7 +49,7 @@
   demand-driven geometry is cleared; `read_from_disk=True` splits the mesh
   and fields on disk instead and leaves the mesh untouched
 
-## [0.7.2]
+## [0.7.2] - unreleased
 
 * add `polyPatch.localPoints()`, `meshPoints()` and `faceCentres()` as numpy
   copies (OpenFOAM clears these caches when the mesh moves)
