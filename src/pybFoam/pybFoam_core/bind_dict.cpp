@@ -73,44 +73,45 @@ namespace Foam
         return dict.findEntry(word(key));
     }
 
-    // Makes FatalError and FatalIOError throw instead of exiting, while in scope
-    class ThrowingErrors
+    // e, which was looked up under key; a Python KeyError if there is none
+    const entry &requireEntry(const entry *e, const std::string &key)
     {
-        bool prevError_;
-        bool prevIOError_;
-
-    public:
-        ThrowingErrors()
-            : prevError_(FatalError.throwExceptions(true)),
-              prevIOError_(FatalIOError.throwExceptions(true))
-        {}
-
-        ~ThrowingErrors()
-        {
-            FatalError.throwExceptions(prevError_);
-            FatalIOError.throwExceptions(prevIOError_);
-        }
-    };
-
-    // Reads key from dict as Type, raising a Python KeyError or TypeError where OpenFOAM
-    // would exit. Unlike dictionary::get, the excess-token check does not std::exit when
-    // no argList was constructed.
-    template <class Type>
-    Type readEntry(const dictionary &dict, const std::string &key, const std::string &typeName)
-    {
-        const entry *e = lookup(dict, key);
         if (!e)
         {
             throw nb::key_error(("Key '" + key + "' not found in dictionary").c_str());
         }
-        if (!e->isStream())
+        return *e;
+    }
+
+    // Makes err throw instead of exiting, while in scope
+    class ScopedThrowing
+    {
+        error &err_;
+        bool prev_;
+
+    public:
+        explicit ScopedThrowing(error &err)
+            : err_(err),
+              prev_(err.throwExceptions(true))
+        {}
+
+        ~ScopedThrowing()
         {
-            throw nb::type_error(
-                ("Entry '" + key + "' is a sub-dictionary, not a " + typeName).c_str());
+            err_.throwExceptions(prev_);
         }
-        ITstream &is = e->stream();
-        Type value;
-        bool ok = true;
+    };
+
+    // Makes FatalError and FatalIOError throw instead of exiting, while in scope
+    class ThrowingErrors
+    {
+        ScopedThrowing error_{FatalError};
+        ScopedThrowing ioError_{FatalIOError};
+    };
+
+    // Reads is into value; false where OpenFOAM would have exited
+    template <class Type>
+    bool tryRead(ITstream &is, Type &value)
+    {
         try
         {
             ThrowingErrors guard;
@@ -119,9 +120,26 @@ namespace Foam
         catch (const error &)
         {
             // The thrown error carries no message; the entry text says more
-            ok = false;
+            return false;
         }
-        if (!ok || is.bad() || is.nRemainingTokens() != 0)
+        return !is.bad() && is.nRemainingTokens() == 0;
+    }
+
+    // Reads key from dict as Type, raising a Python KeyError or TypeError where OpenFOAM
+    // would exit. Unlike dictionary::get, the excess-token check does not std::exit when
+    // no argList was constructed.
+    template <class Type>
+    Type readEntry(const dictionary &dict, const std::string &key, const std::string &typeName)
+    {
+        const entry &e = requireEntry(lookup(dict, key), key);
+        if (!e.isStream())
+        {
+            throw nb::type_error(
+                ("Entry '" + key + "' is a sub-dictionary, not a " + typeName).c_str());
+        }
+        ITstream &is = e.stream();
+        Type value;
+        if (!tryRead(is, value))
         {
             throw nb::type_error(
                 ("Entry '" + key + "' = '" + is.toString() + "' is not a " + typeName).c_str());
@@ -147,25 +165,9 @@ namespace Foam
         dict.add<Type>(toKeyType(key), T);
     }
 
-    // The kind of a stream entry, from its tokens: "label", "scalar", "bool", "word",
-    // "string", or "list" for anything that is not a single such token
-    std::string entryType(const dictionary &dict, const std::string &key)
+    // The kind of a single token: "bool", "label", "scalar", "string", "word", else "list"
+    std::string tokenType(const token &tok)
     {
-        const entry *e = lookup(dict, key);
-        if (!e)
-        {
-            throw nb::key_error(("Key '" + key + "' not found in dictionary").c_str());
-        }
-        if (e->isDict())
-        {
-            return "dict";
-        }
-        const ITstream &is = e->stream();
-        if (is.size() != 1)
-        {
-            return "list";
-        }
-        const token &tok = is[0];
         if (tok.isBool()) return "bool";
         if (tok.isLabel()) return "label";
         if (tok.isScalar()) return "scalar";
@@ -174,15 +176,24 @@ namespace Foam
         return "list";
     }
 
+    // The kind of a stream entry, from its tokens: "label", "scalar", "bool", "word",
+    // "string", or "list" for anything that is not a single such token
+    std::string entryType(const dictionary &dict, const std::string &key)
+    {
+        const entry &e = requireEntry(lookup(dict, key), key);
+        if (e.isDict())
+        {
+            return "dict";
+        }
+        const ITstream &is = e.stream();
+        return is.size() == 1 ? tokenType(is[0]) : "list";
+    }
+
     // Whether the entry stored under key (spelled as toc() spells it) is a regex key
     bool isPattern(const dictionary &dict, const std::string &key)
     {
         const entry *e = dict.findEntry(word(key, false), keyType::LITERAL);
-        if (!e)
-        {
-            throw nb::key_error(("Key '" + key + "' not found in dictionary").c_str());
-        }
-        return e->keyword().isPattern();
+        return requireEntry(e, key).keyword().isPattern();
     }
 
     // Helper function to lookup List<SolverPerformance<Type>> and return as std::vector
@@ -198,48 +209,31 @@ namespace Foam
                 "Entry " + fieldName + " not found in dictionary");
         }
 
-        // Enable exception throwing for FatalIOError to catch type mismatches
-        bool previousThrowState = FatalIOError.throwExceptions();
+        const std::string notReadable =
+            "Entry " + fieldName + " could not be read as List<SolverPerformance<"
+          + pTraits<Type>::typeName + ">> type";
 
+        // The dictionary stores List<SolverPerformance<Type>>
+        List<SolverPerformance<Type>> sp;
+        bool success = false;
         try
         {
-            // The dictionary stores List<SolverPerformance<Type>>
-            List<SolverPerformance<Type>> sp;
-            bool success = dict.readIfPresent(word(fieldName), sp);
-
-            // Restore previous exception state
-            FatalIOError.throwExceptions(previousThrowState);
-
-            if (!success || sp.empty())
-            {
-                throw std::runtime_error(
-                    "Entry " + fieldName + " could not be read as List<SolverPerformance<" + pTraits<Type>::typeName + ">> type or is empty");
-            }
-
-            // Convert to std::vector for Python compatibility
-            std::vector<SolverPerformance<Type>> result;
-            result.reserve(sp.size());
-            for (const auto &item : sp)
-            {
-                result.push_back(item);
-            }
-
-            return result;
+            // FatalIOError throws while in scope, to catch type mismatches
+            ScopedThrowing guard(FatalIOError);
+            success = dict.readIfPresent(word(fieldName), sp);
         }
-        catch (const Foam::error &e)
+        catch (const Foam::error &err)
         {
-            // Restore previous exception state before rethrowing
-            FatalIOError.throwExceptions(previousThrowState);
+            throw std::runtime_error(notReadable + ": " + std::string(err.what()));
+        }
 
-            throw std::runtime_error(
-                "Entry " + fieldName + " could not be read as List<SolverPerformance<" + pTraits<Type>::typeName + ">> type: " + std::string(e.what()));
-        }
-        catch (...)
+        if (!success || sp.empty())
         {
-            // Restore previous exception state before rethrowing
-            FatalIOError.throwExceptions(previousThrowState);
-            throw;
+            throw std::runtime_error(notReadable + " or is empty");
         }
+
+        // Convert to std::vector for Python compatibility
+        return std::vector<SolverPerformance<Type>>(sp.begin(), sp.end());
     }
 
 }
@@ -254,17 +248,22 @@ public:
         return reg;
     }
 
-    Foam::dictionary &dict;
-    DictionaryGetProxy(Foam::dictionary &d) : dict(d) {}
-
-    nb::object operator[](nb::object py_type)
+    // The getter registered for the Python type py_type, for dictionary.<method>
+    static const GetterFunc &getter(nb::object py_type, const std::string &method)
     {
         std::string type_name = nb::cast<std::string>(py_type.attr("__name__"));
         auto &reg = type_registry();
         auto it = reg.find(type_name);
         if (it == reg.end())
-            throw std::runtime_error("Unsupported type for dictionary.get: " + type_name);
+            throw std::runtime_error("Unsupported type for dictionary." + method + ": " + type_name);
+        return it->second;
+    }
 
+    Foam::dictionary &dict;
+    DictionaryGetProxy(Foam::dictionary &d) : dict(d) {}
+
+    nb::object operator[](nb::object py_type)
+    {
         struct TypeCaller
         {
             Foam::dictionary &dict;
@@ -273,15 +272,12 @@ public:
 
             nb::object operator()(const std::string &key) const
             {
-                if (!Foam::lookup(dict, key))
-                {
-                    throw nb::key_error(("Key '" + key + "' not found in dictionary").c_str());
-                }
+                Foam::requireEntry(Foam::lookup(dict, key), key);
                 return func(dict, key);
             }
         };
 
-        return nb::cpp_function(TypeCaller(dict, it->second));
+        return nb::cpp_function(TypeCaller(dict, getter(py_type, "get")));
     }
 
     template <typename T>
@@ -297,19 +293,13 @@ public:
 class DictionaryGetOrDefaultProxy
 {
 public:
-    using GetterFunc = std::function<nb::object(Foam::dictionary &, const std::string &)>;
+    using GetterFunc = DictionaryGetProxy::GetterFunc;
 
     Foam::dictionary &dict;
     DictionaryGetOrDefaultProxy(Foam::dictionary &d) : dict(d) {}
 
     nb::object operator[](nb::object py_type)
     {
-        std::string type_name = nb::cast<std::string>(py_type.attr("__name__"));
-        auto &reg = DictionaryGetProxy::type_registry();
-        auto it = reg.find(type_name);
-        if (it == reg.end())
-            throw std::runtime_error("Unsupported type for dictionary.getOrDefault: " + type_name);
-
         struct TypeCaller
         {
             Foam::dictionary &dict;
@@ -325,30 +315,34 @@ public:
                 return func(dict, key);
             }
         };
-        return nb::cpp_function(TypeCaller(dict, it->second),
+        return nb::cpp_function(
+            TypeCaller(dict, DictionaryGetProxy::getter(py_type, "getOrDefault")),
             nb::arg("key"), nb::arg("default_value").none());
     }
 };
 
-void bindDict(nanobind::module_ &m)
+namespace
 {
-    namespace nb = nanobind;
 
-    nb::class_<Foam::keyType>(m, "keyType")
-        .def(nb::init<const Foam::word &>())
-        .def("__init__", [](Foam::keyType *self, const std::string &str)
-             { new (self) Foam::keyType(Foam::word(str)); });
+using DictClass = nb::class_<Foam::dictionary>;
 
-    nb::class_<Foam::entry>(m, "entry");
-
-    nb::class_<Foam::dictionary>(m, "dictionary")
+// Constructors
+void bind_dict_construction(DictClass &cls)
+{
+    cls
         .def(nb::init<const std::string &>())
         .def_static("read", [](const std::string &filename) -> Foam::dictionary *
                     {
             // Allocate on heap and return pointer
             return new Foam::dictionary(Foam::read_dictionary(filename)); }, nb::rv_policy::take_ownership)
         .def(nb::init<>())
-        .def(nb::init<const Foam::dictionary &>())
+        .def(nb::init<const Foam::dictionary &>());
+}
+
+// Keys, entry kinds and sub-dictionaries
+void bind_dict_introspection(DictClass &cls)
+{
+    cls
         .def("toc", &Foam::dictionary::toc)
         .def("clear", &Foam::dictionary::clear)
         .def("found", [](const Foam::dictionary &self, const std::string key)
@@ -361,12 +355,10 @@ void bindDict(nanobind::module_ &m)
         .def("subDict", [](Foam::dictionary &self, const std::string key)
              {
                  // subDict() aborts on a stream entry, which no error mode can catch
-                 const Foam::entry *e = Foam::lookup(self, key);
-                 if (!e)
-                     throw nb::key_error(("Key '" + key + "' not found in dictionary").c_str());
-                 if (!e->isDict())
+                 const Foam::entry &e = Foam::requireEntry(Foam::lookup(self, key), key);
+                 if (!e.isDict())
                      throw nb::type_error(("Entry '" + key + "' is not a sub-dictionary").c_str());
-                 return const_cast<Foam::dictionary *>(&e->dict());
+                 return const_cast<Foam::dictionary *>(&e.dict());
              },
              nb::rv_policy::reference_internal)
         .def("entryType", &Foam::entryType, nb::arg("key"),
@@ -376,21 +368,33 @@ void bindDict(nanobind::module_ &m)
         .def("subDictOrAdd", [](Foam::dictionary &self, const std::string key)
              { return self.subDictOrAdd(Foam::word(key)); }, nb::rv_policy::reference_internal)
         .def("remove", [](Foam::dictionary &self, const std::string key)
-             { return self.remove(Foam::word(key)); })
+             { return self.remove(Foam::word(key)); });
+}
+
+// Writes dict to os between the OpenFOAM banner and dividers
+void writeWithBanner(const Foam::dictionary &dict, Foam::Ostream &os)
+{
+    Foam::IOobject::writeBanner(os);
+    Foam::IOobject::writeDivider(os);
+    dict.write(os, false);
+    Foam::IOobject::writeEndDivider(os);
+}
+
+void bind_dict_output(DictClass &cls)
+{
+    cls
         .def("write", [](const Foam::dictionary &self, const std::string file_name)
              {
             Foam::fileName dictFileName(file_name);
             Foam::OFstream os(dictFileName);
-            Foam::IOobject::writeBanner(os);
-            Foam::IOobject::writeDivider(os);
-            self.write(os,false);
-            Foam::IOobject::writeEndDivider(os); })
+            writeWithBanner(self, os); })
         .def("print", [](const Foam::dictionary &self)
-             {
-            Foam::IOobject::writeBanner(Foam::Info);
-            Foam::IOobject::writeDivider(Foam::Info);
-            self.write(Foam::Info,false);
-            Foam::IOobject::writeEndDivider(Foam::Info); })
+             { writeWithBanner(self, Foam::Info); });
+}
+
+void bind_dict_typed_reads(DictClass &cls)
+{
+    cls
         .def("get_word", &Foam::get<Foam::word>)
         .def("get_scalar", &Foam::get<Foam::scalar>)
         .def("get_vector", &Foam::get<Foam::vector>)
@@ -398,8 +402,13 @@ void bindDict(nanobind::module_ &m)
         .def("get_wordList", &Foam::get<Foam::List<Foam::word>>)
         .def("get_scalarField", &Foam::get<Foam::Field<Foam::scalar>>)
         .def("get_vectorField", &Foam::get<Foam::Field<Foam::vector>>)
-        .def("get_tensorField", &Foam::get<Foam::Field<Foam::tensor>>)
+        .def("get_tensorField", &Foam::get<Foam::Field<Foam::tensor>>);
+}
 
+// nanobind tries the set overloads in this order
+void bind_dict_set(DictClass &cls)
+{
+    cls
         .def("set", &Foam::set<Foam::word>)
         .def("set", &Foam::set<bool>)          // bool MUST come before scalar (bool is subtype of float in Python)
         .def("set", &Foam::set<Foam::scalar>)
@@ -411,8 +420,13 @@ void bindDict(nanobind::module_ &m)
         .def("set", &Foam::set<Foam::Field<Foam::tensor>>)
         .def("set", &Foam::set<Foam::List<Foam::label>>)
         .def("set", [](Foam::dictionary &self, const std::string key, const Foam::dictionary& subDict)
-             { self.set(Foam::toKeyType(key), subDict); })
+             { self.set(Foam::toKeyType(key), subDict); });
+}
 
+// nanobind tries the add overloads in this order
+void bind_dict_add(DictClass &cls)
+{
+    cls
         .def("add", [](Foam::dictionary &self, const Foam::entry &e, bool merge)
              { self.add(e, merge); })
         .def("add", [](Foam::dictionary &self, const std::string &key, const Foam::word& value)
@@ -423,10 +437,21 @@ void bindDict(nanobind::module_ &m)
         .def("add", &Foam::add<Foam::List<Foam::word>>)
         .def("add", &Foam::add<Foam::Field<Foam::scalar>>)
         .def("add", &Foam::add<Foam::Field<Foam::vector>>)
-        .def("add", &Foam::add<Foam::Field<Foam::tensor>>)
+        .def("add", &Foam::add<Foam::Field<Foam::tensor>>);
+}
+
+void bind_dict_solver_performance(DictClass &cls)
+{
+    cls
         .def("lookupSolverPerformanceScalarList", &Foam::lookupSolverPerformanceList<Foam::scalar>)
         .def("lookupSolverPerformanceVectorList", &Foam::lookupSolverPerformanceList<Foam::vector>)
-        .def("lookupSolverPerformanceTensorList", &Foam::lookupSolverPerformanceList<Foam::tensor>)
+        .def("lookupSolverPerformanceTensorList", &Foam::lookupSolverPerformanceList<Foam::tensor>);
+}
+
+// dict.get[T](key) and dict.getOrDefault[T](key, default)
+void bind_dict_get_proxies(nb::module_ &m, DictClass &cls)
+{
+    cls
         .def_prop_ro("get", [](Foam::dictionary &self)
                                { return DictionaryGetProxy(self); }, nb::rv_policy::reference_internal)
         .def_prop_ro("getOrDefault", [](Foam::dictionary &self)
@@ -437,8 +462,11 @@ void bindDict(nanobind::module_ &m)
 
     nb::class_<DictionaryGetOrDefaultProxy>(m, "DictionaryGetOrDefaultProxy")
         .def("__getitem__", &DictionaryGetOrDefaultProxy::operator[]);
+}
 
-    // Register types for get directly
+// The Python types T that dict.get[T] and dict.getOrDefault[T] accept
+void register_dict_get_types()
+{
     DictionaryGetProxy::type_registry()["str"] = [](Foam::dictionary &d, const std::string &key)
     {
         auto *entry = Foam::lookup(d, key);
@@ -458,4 +486,31 @@ void bindDict(nanobind::module_ &m)
     DictionaryGetProxy::register_type<Foam::Field<Foam::scalar>>("scalarField");
     DictionaryGetProxy::register_type<Foam::Field<Foam::vector>>("vectorField");
     DictionaryGetProxy::register_type<Foam::Field<Foam::tensor>>("tensorField");
+}
+
+} // namespace
+
+void bindDict(nanobind::module_ &m)
+{
+    nb::class_<Foam::keyType>(m, "keyType")
+        .def(nb::init<const Foam::word &>())
+        .def("__init__", [](Foam::keyType *self, const std::string &str)
+             { new (self) Foam::keyType(Foam::word(str)); });
+
+    nb::class_<Foam::entry>(m, "entry");
+
+    // The groups keep the original registration order: nanobind tries the
+    // overloads of a method in the order they were registered
+    DictClass cls(m, "dictionary");
+    bind_dict_construction(cls);
+    bind_dict_introspection(cls);
+    bind_dict_output(cls);
+    bind_dict_typed_reads(cls);
+    bind_dict_set(cls);
+    bind_dict_add(cls);
+    bind_dict_solver_performance(cls);
+    bind_dict_get_proxies(m, cls);
+
+    // Register types for get directly
+    register_dict_get_types();
 }
