@@ -355,6 +355,64 @@ def test_word_of_several_tokens_is_deprecated(method: str) -> None:
     assert d.get[str]("div") == "Gauss linear"
 
 
+def test_str_key_that_is_no_word_leaves_a_regex_entry(pattern_block: dictionary) -> None:
+    with pytest.raises(ValueError, match="Pattern"):
+        pattern_block.set("(U|k)", solver_dict("GAMG"))
+    with pytest.raises(ValueError, match="Pattern"):
+        pattern_block.subDictOrAdd("(U|k)")
+    assert pattern_block.keys() == [Pattern("(U|k)")]
+    assert pattern_block.subDict("U").get[str]("solver") == "PCG"
+
+
+# A str key of a writer is one OpenFOAM word; any other text raises ValueError
+
+
+def write_with(d: dictionary, method: str, key: str) -> None:
+    if method == "subDictOrAdd":
+        d.subDictOrAdd(key)
+    else:
+        getattr(d, method)(key, 1.0)
+
+
+WRITERS = ["set", "add", "subDictOrAdd"]
+
+
+@pytest.mark.parametrize("method", WRITERS)
+@pytest.mark.parametrize(
+    "key",
+    [
+        "U",
+        "p_rgh",
+        "alpha.water",
+        "U.*",
+        "div(phi,U)",
+        "laplacian(nuEff,U)",
+        "interpolate((1|A(U)))",
+        "div((nuEff*dev2(T(grad(U)))))",
+    ],
+)
+def test_str_key_of_one_word_is_written(
+    tmp_path: Path, method: str, key: str, no_warnings: None
+) -> None:
+    d = dictionary()
+    write_with(d, method, key)
+    _, read_back = write_and_read(d, tmp_path / "dict")
+    assert read_back.keys() == [key]
+    assert not read_back.isPattern(key)
+
+
+@pytest.mark.parametrize("method", WRITERS)
+@pytest.mark.parametrize(
+    "key",
+    ["(U|k)", ".*", "a b", " U", "", "1", "-x", "a;", "a//b", "a{", '"U"', "$U", "#include"],
+)
+def test_str_key_that_is_no_word_raises_value_error(method: str, key: str) -> None:
+    d = dictionary()
+    with pytest.raises(ValueError, match=r"Pattern\("):
+        write_with(d, method, key)
+    assert d.keys() == []
+
+
 # Gap 7: keys()
 
 

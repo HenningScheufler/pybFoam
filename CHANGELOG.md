@@ -27,6 +27,10 @@
   spelling, so `set`, `add` and `subDictOrAdd` raise `ValueError` for a str key
   that spells a regex entry (`"U.*"` next to `Pattern("U.*")`), and
   `remove("U.*")` leaves that entry and returns `False`
+* `set`, `add` and `subDictOrAdd` raise `ValueError` for a str key that a
+  dictionary file would not read back as one word: `"(U|k)"` (use
+  `Pattern("(U|k)")`), `"a b"`, `"1"` or `""`; keys such as `div(phi,U)` and
+  `interpolate((1|A(U)))` are one word
 * `set` and `add` take the same values: a `str` is read as dictionary tokens
   (`"Gauss linear"` writes `Gauss linear;`, `"1e-6"` a number), an `int` writes
   a label (`10000000`, not `1e+07`), a `bool` writes `true`/`false` (was `1`/`0`),

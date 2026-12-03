@@ -107,22 +107,6 @@ namespace Foam
         return e && e->keyword().isPattern() == isRegex(key) ? e : nullptr;
     }
 
-    // The entry a write under key replaces (findStored), or nullptr. A dictionary holds one
-    // entry per spelling, so a str key spelling a regex entry raises a ValueError: writing
-    // it would replace that entry.
-    const entry *findWritable(const dictionary &dict, const Key &key)
-    {
-        const entry *e = dict.findEntry(word(keyName(key), false), keyType::LITERAL);
-        if (e && !isRegex(key) && e->keyword().isPattern())
-        {
-            throw nb::value_error(
-                ("the str key '" + keyName(key) + "' spells the regex entry \"" + keyName(key)
-               + "\", which a literal entry cannot sit next to; use Pattern(\"" + keyName(key)
-               + "\") to address it").c_str());
-        }
-        return findStored(dict, key);
-    }
-
     // The entry for key, or nullptr: a Pattern is the regex entry itself; a str matches as
     // in dictionary::findEntry (literal, then regex keys)
     const entry *lookup(const dictionary &dict, const Key &key)
@@ -259,6 +243,47 @@ namespace Foam
             else if constexpr (std::is_same_v<T, dictionary>) return new dictionaryEntry(k, parent, v);
             else return new primitiveEntry(k, v);
         }, value);
+    }
+
+    // Whether text reads back as exactly one word token: "div(phi,U)" and
+    // "interpolate((1|A(U)))" do; "(U|k)" (punctuation), "1" (a label) and "a b" do not
+    bool isOneWord(const std::string &text)
+    {
+        tokenList tokens;
+        try
+        {
+            ThrowingErrors guard;
+            tokens = ITstream::parse(text.c_str());
+        }
+        catch (const error &)
+        {
+            return false;
+        }
+        return tokens.size() == 1 && tokens[0].type() == token::tokenType::WORD
+            && tokens[0].wordToken() == text;
+    }
+
+    // The entry a write under key replaces (findStored), or nullptr. A ValueError for a str
+    // key that is not one word (isOneWord), and for a str key spelling a regex entry: a
+    // dictionary holds one entry per spelling, so writing it would replace that entry.
+    const entry *findWritable(const dictionary &dict, const Key &key)
+    {
+        if (!isRegex(key) && !isOneWord(keyName(key)))
+        {
+            throw nb::value_error(
+                ("the str key '" + keyName(key) + "' is not one word, which a dictionary file "
+                 "would not read back as its key; for a regex key use Pattern(\"" + keyName(key)
+               + "\")").c_str());
+        }
+        const entry *e = dict.findEntry(word(keyName(key), false), keyType::LITERAL);
+        if (e && !isRegex(key) && e->keyword().isPattern())
+        {
+            throw nb::value_error(
+                ("the str key '" + keyName(key) + "' spells the regex entry \"" + keyName(key)
+               + "\", which a literal entry cannot sit next to; use Pattern(\"" + keyName(key)
+               + "\") to address it").c_str());
+        }
+        return findStored(dict, key);
     }
 
     // As dictionary::set, but replaces only the entry stored under key (findWritable), never
@@ -657,7 +682,9 @@ Keys: a str is a plain word, Pattern("(U|k)") a regex key (written quoted).
   addresses only the literal entry spelled exactly so, a Pattern only the regex
   entry; set("k", ...) never touches a "(U|k)" entry. A dictionary holds one
   entry per spelling: set, add and subDictOrAdd raise ValueError for a str key
-  that spells a regex entry ("U.*" next to Pattern("U.*")).
+  that spells a regex entry ("U.*" next to Pattern("U.*")), and for a str key
+  that is not one word as a dictionary file reads it ("div(phi,U)" is one word,
+  "(U|k)" or "a b" are not).
 
 Values for set and add: str is text read as dictionary tokens ("Gauss linear"
 is two words, "1e-6" a number), Word a single word, String a quoted string,
