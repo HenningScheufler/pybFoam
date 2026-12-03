@@ -4417,6 +4417,21 @@ class tmp_fvScalarMatrix:
         Equation operator (OpenFOAM's ==): the matrix of lhs - rhs, the rhs moved into the source; returns a new tmp matrix.
         """
 
+    @overload  # type: ignore[override]
+    def __ne__(self, arg: fvScalarMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_fvScalarMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: volScalarField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_volScalarField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: dimensionedScalar, /) -> bool: ...
+
 class fvScalarMatrix:
     @overload
     def __init__(self, arg: fvScalarMatrix, /) -> None: ...
@@ -4486,6 +4501,21 @@ class fvScalarMatrix:
         Equation operator (OpenFOAM's ==): the matrix of lhs - rhs, the rhs moved into the source; returns a new tmp matrix.
         """
 
+    @overload  # type: ignore[override]
+    def __ne__(self, arg: fvScalarMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_fvScalarMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: volScalarField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_volScalarField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: dimensionedScalar, /) -> bool: ...
+
 class tmp_fvVectorMatrix:
     @overload
     def __add__(self, arg: tmp_fvVectorMatrix, /) -> tmp_fvVectorMatrix: ...
@@ -4522,6 +4552,21 @@ class tmp_fvVectorMatrix:
         """
         Equation operator (OpenFOAM's ==): the matrix of lhs - rhs, the rhs moved into the source; returns a new tmp matrix.
         """
+
+    @overload  # type: ignore[override]
+    def __ne__(self, arg: fvVectorMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_fvVectorMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: volVectorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_volVectorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: dimensionedVector, /) -> bool: ...
 
 class fvVectorMatrix:
     @overload
@@ -4592,6 +4637,21 @@ class fvVectorMatrix:
         Equation operator (OpenFOAM's ==): the matrix of lhs - rhs, the rhs moved into the source; returns a new tmp matrix.
         """
 
+    @overload  # type: ignore[override]
+    def __ne__(self, arg: fvVectorMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_fvVectorMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: volVectorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_volVectorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: dimensionedVector, /) -> bool: ...
+
 class tmp_fvTensorMatrix:
     @overload
     def __add__(self, arg: tmp_fvTensorMatrix, /) -> tmp_fvTensorMatrix: ...
@@ -4628,6 +4688,21 @@ class tmp_fvTensorMatrix:
         """
         Equation operator (OpenFOAM's ==): the matrix of lhs - rhs, the rhs moved into the source; returns a new tmp matrix.
         """
+
+    @overload  # type: ignore[override]
+    def __ne__(self, arg: fvTensorMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_fvTensorMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: volTensorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_volTensorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: dimensionedTensor, /) -> bool: ...
 
 class fvTensorMatrix:
     @overload
@@ -4698,6 +4773,21 @@ class fvTensorMatrix:
         Equation operator (OpenFOAM's ==): the matrix of lhs - rhs, the rhs moved into the source; returns a new tmp matrix.
         """
 
+    @overload  # type: ignore[override]
+    def __ne__(self, arg: fvTensorMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_fvTensorMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: volTensorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_volTensorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: dimensionedTensor, /) -> bool: ...
+
 class tmp_fvSymmTensorMatrix:
     @overload
     def __add__(self, arg: tmp_fvSymmTensorMatrix, /) -> tmp_fvSymmTensorMatrix: ...
@@ -4734,6 +4824,21 @@ class tmp_fvSymmTensorMatrix:
         """
         Equation operator (OpenFOAM's ==): the matrix of lhs - rhs, the rhs moved into the source; returns a new tmp matrix.
         """
+
+    @overload  # type: ignore[override]
+    def __ne__(self, arg: fvSymmTensorMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_fvSymmTensorMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: volSymmTensorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_volSymmTensorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: dimensionedSymmTensor, /) -> bool: ...
 
 class fvSymmTensorMatrix:
     @overload
@@ -4803,6 +4908,21 @@ class fvSymmTensorMatrix:
         """
         Equation operator (OpenFOAM's ==): the matrix of lhs - rhs, the rhs moved into the source; returns a new tmp matrix.
         """
+
+    @overload  # type: ignore[override]
+    def __ne__(self, arg: fvSymmTensorMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_fvSymmTensorMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: volSymmTensorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_volSymmTensorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: dimensionedSymmTensor, /) -> bool: ...
 
 class SolverScalarPerformance:
     def __init__(self) -> None: ...

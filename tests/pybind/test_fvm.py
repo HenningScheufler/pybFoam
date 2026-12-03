@@ -94,6 +94,32 @@ def test_fvMatrix_eq_builds_the_equation(change_test_dir: Any) -> None:
     assert np.allclose(diff, 2.0 * V)
 
 
+def test_fvMatrix_ne_raises_for_every_eq_operand(change_test_dir: Any) -> None:
+    """!= is no comparison: Python's default would negate the equation == builds."""
+    time = Time(".", ".")
+    mesh = fvMesh(time)
+    p = volScalarField.read_field(mesh, "p_rgh")
+    ds = dimensionedScalar("s", fvc.laplacian(p)().dimensions(), 2.0)
+    rhs_makers: list[Callable[[], Any]] = [
+        lambda: fvScalarMatrix(fvm.laplacian(p)),
+        lambda: fvm.laplacian(p),
+        lambda: p,
+        lambda: fvc.laplacian(p),
+        lambda: ds,
+    ]
+    lhs_makers: list[Callable[[], Any]] = [
+        lambda: fvScalarMatrix(fvm.laplacian(p)),
+        lambda: fvm.laplacian(p),
+    ]
+    for make_lhs in lhs_makers:
+        for make_rhs in rhs_makers:
+            lhs = make_lhs()
+            with pytest.raises(TypeError, match="matrices do not compare"):
+                lhs != make_rhs()
+            # the left side is not consumed
+            fvScalarMatrix(lhs)
+
+
 def test_fvMatrix_eq_in_vector_equation(change_test_dir: Any) -> None:
     time = Time(".", ".")
     mesh = fvMesh(time)

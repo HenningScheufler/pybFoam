@@ -24,6 +24,18 @@ License
 namespace Foam
 {
 
+// A != B raises TypeError for a right-hand side that A == B takes
+template<class Lhs, class Rhs, class Cls>
+void add_fvMatrix_ne(Cls& cls)
+{
+    cls.def("__ne__", [](const Lhs&, const Rhs&) -> bool
+        {
+            throw nb::type_error(
+                "matrices do not compare: == builds OpenFOAM's equation");
+        }, nb::is_operator());
+}
+
+
 // A == B: OpenFOAM's equation operator. Builds the matrix of A - B (the
 // right-hand side moves into the source), as in
 //     solve(fvm::ddt(U) + fvm::div(phi, U) == -fvc::grad(p))
@@ -51,6 +63,13 @@ void add_fvMatrix_eq(Cls& cls)
             { return A == tsu; }, nb::is_operator(), nb::arg("other"), doc)
         .def("__eq__", [](const Lhs& A, const dimensioned<Type>& su)
             { return A == su; }, nb::is_operator(), nb::arg("other"), doc);
+
+    // Python's default != calls __eq__ and negates the equation it builds.
+    add_fvMatrix_ne<Lhs, fvMatrix<Type>>(cls);
+    add_fvMatrix_ne<Lhs, tmp<fvMatrix<Type>>>(cls);
+    add_fvMatrix_ne<Lhs, VF>(cls);
+    add_fvMatrix_ne<Lhs, tmp<VF>>(cls);
+    add_fvMatrix_ne<Lhs, dimensioned<Type>>(cls);
 }
 
 

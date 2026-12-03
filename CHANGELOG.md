@@ -37,7 +37,8 @@
   the matrix of lhs - rhs with the right-hand side moved into the source, for a
   matrix, a vol field, a tmp vol field or a dimensioned value on the right, as in
   `solve(fvm.ddt(U) + fvm.div(phi, U) == -fvc.grad(p))`; a tmp operand is
-  consumed, as with `+` and `-`
+  consumed, as with `+` and `-`. `!=` with any of these raises `TypeError`
+  instead of negating the equation
 * stubs: `scripts/clean_stubs.py` now applies the hand-written typing itself
   (generic `get[T]`/`getOrDefault[T]`, `entryType` literals, `read_field`
   defaults, `# type: ignore[override]` on the `==` operators), so regenerated
