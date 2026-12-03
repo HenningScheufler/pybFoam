@@ -100,23 +100,27 @@ namespace Foam
     }
 
     // The entry stored under key as toc() spells it, or nullptr: a Pattern names only a
-    // regex entry, a str a literal one. A str spelling a regex entry still names it, with a
-    // DeprecationWarning.
+    // regex entry, a str only a literal one
     const entry *findStored(const dictionary &dict, const Key &key)
     {
         const entry *e = dict.findEntry(word(keyName(key), false), keyType::LITERAL);
-        if (!e || e->keyword().isPattern() == isRegex(key))
+        return e && e->keyword().isPattern() == isRegex(key) ? e : nullptr;
+    }
+
+    // The entry a write under key replaces (findStored), or nullptr. A dictionary holds one
+    // entry per spelling, so a str key spelling a regex entry raises a ValueError: writing
+    // it would replace that entry.
+    const entry *findWritable(const dictionary &dict, const Key &key)
+    {
+        const entry *e = dict.findEntry(word(keyName(key), false), keyType::LITERAL);
+        if (e && !isRegex(key) && e->keyword().isPattern())
         {
-            return e;
+            throw nb::value_error(
+                ("the str key '" + keyName(key) + "' spells the regex entry \"" + keyName(key)
+               + "\", which a literal entry cannot sit next to; use Pattern(\"" + keyName(key)
+               + "\") to address it").c_str());
         }
-        if (isRegex(key))
-        {
-            return nullptr;
-        }
-        warnDeprecated(
-            "the str key '" + keyName(key) + "' names the regex entry \"" + keyName(key)
-          + "\"; use Pattern(\"" + keyName(key) + "\") to address it");
-        return e;
+        return findStored(dict, key);
     }
 
     // The entry for key, or nullptr: a Pattern is the regex entry itself; a str matches as
@@ -257,11 +261,11 @@ namespace Foam
         }, value);
     }
 
-    // As dictionary::set, but replaces only the entry stored under key (findStored), never
+    // As dictionary::set, but replaces only the entry stored under key (findWritable), never
     // an entry whose regex key matches it
     entry *setEntry(dictionary &dict, const Key &key, const Value &value)
     {
-        const entry *old = findStored(dict, key);
+        const entry *old = findWritable(dict, key);
         entry *e = makeEntry(dict, key, value);
         if (old && old->isDict())
         {
@@ -274,6 +278,7 @@ namespace Foam
     // As dictionary::add: an entry stored under key's spelling is kept, with a warning
     void addEntry(dictionary &dict, const Key &key, const Value &value)
     {
+        findWritable(dict, key);
         dict.add(makeEntry(dict, key, value), false);
     }
 
@@ -494,9 +499,9 @@ void bind_dict_introspection(DictClass &cls)
              "The keys in order, as stored: a str for a literal key, a Pattern for a regex key")
         .def("subDictOrAdd", [](Foam::dictionary &self, const Foam::Key &key) -> Foam::dictionary &
              {
-                 // As dictionary::subDictOrAdd, but literal (findStored) and a TypeError
+                 // As dictionary::subDictOrAdd, but literal (findWritable) and a TypeError
                  // instead of exiting on a stream entry
-                 const Foam::entry *e = Foam::findStored(self, key);
+                 const Foam::entry *e = Foam::findWritable(self, key);
                  if (!e)
                      e = Foam::setEntry(self, key, Foam::dictionary());
                  if (!e->isDict())
@@ -650,7 +655,9 @@ Keys: a str is a plain word, Pattern("(U|k)") a regex key (written quoted).
   entry that matches it; a Pattern finds only the regex entry spelled so.
 - Writes and removal (set, add, subDictOrAdd, remove) are literal: a str
   addresses only the literal entry spelled exactly so, a Pattern only the regex
-  entry; set("k", ...) never touches a "(U|k)" entry.
+  entry; set("k", ...) never touches a "(U|k)" entry. A dictionary holds one
+  entry per spelling: set, add and subDictOrAdd raise ValueError for a str key
+  that spells a regex entry ("U.*" next to Pattern("U.*")).
 
 Values for set and add: str is text read as dictionary tokens ("Gauss linear"
 is two words, "1e-6" a number), Word a single word, String a quoted string,

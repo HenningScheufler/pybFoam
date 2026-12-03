@@ -53,7 +53,9 @@ class dictionary:
       entry that matches it; a Pattern finds only the regex entry spelled so.
     - Writes and removal (set, add, subDictOrAdd, remove) are literal: a str
       addresses only the literal entry spelled exactly so, a Pattern only the regex
-      entry; set("k", ...) never touches a "(U|k)" entry.
+      entry; set("k", ...) never touches a "(U|k)" entry. A dictionary holds one
+      entry per spelling: set, add and subDictOrAdd raise ValueError for a str key
+      that spells a regex entry ("U.*" next to Pattern("U.*")).
 
     Values for set and add: str is text read as dictionary tokens ("Gauss linear"
     is two words, "1e-6" a number), Word a single word, String a quoted string,

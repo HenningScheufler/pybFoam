@@ -302,27 +302,48 @@ def test_remove_pattern_removes_only_the_regex_entry(mixed_file: dictionary) -> 
     assert not mixed_file.found("U")
 
 
-# Deprecated: a str key that spells a regex entry still addresses it
+# A str key is always literal, even where it spells a regex entry
 
 
-def test_remove_str_spelling_a_pattern_is_deprecated(mixed_file: dictionary) -> None:
-    with pytest.deprecated_call(match=r'Pattern\("\(U\|k\)"\)'):
-        assert mixed_file.remove("(U|k)")
-    assert mixed_file.keys() == ["k"]
+def test_remove_str_never_removes_a_regex_entry(mixed_file: dictionary, no_warnings: None) -> None:
+    assert not mixed_file.remove("(U|k)")
+    mixed_file.set(Pattern("U.*"), 2.0)
+    assert not mixed_file.remove("U.*")
+    assert mixed_file.keys() == ["k", Pattern("(U|k)"), Pattern("U.*")]
 
 
-def test_sub_dict_or_add_str_spelling_a_pattern_is_deprecated(pattern_block: dictionary) -> None:
-    with pytest.deprecated_call():
-        sub = pattern_block.subDictOrAdd("(U|k)")
-    assert sub.get[str]("solver") == "PCG"
-    assert pattern_block.keys() == [Pattern("(U|k)")]
+@pytest.fixture
+def regex_word_block() -> dictionary:
+    """A dictionary with the regex block "U.*" { solver PCG; }, its key a valid word"""
+    d = dictionary()
+    d.set(Pattern("U.*"), solver_dict("PCG"))
+    return d
 
 
-def test_set_str_spelling_a_pattern_is_deprecated(pattern_block: dictionary) -> None:
-    with pytest.deprecated_call():
-        pattern_block.set("(U|k)", solver_dict("GAMG"))
-    assert pattern_block.keys() == [Pattern("(U|k)")]
-    assert pattern_block.subDict("U").get[str]("solver") == "GAMG"
+@pytest.mark.parametrize("method", ["set", "add", "subDictOrAdd"])
+def test_str_spelling_a_regex_entry_raises_and_leaves_it(
+    regex_word_block: dictionary, method: str
+) -> None:
+    """A dictionary holds one entry per spelling: a literal U.* would replace "U.*"."""
+    with pytest.raises(ValueError, match=r'Pattern\("U\.\*"\)'):
+        if method == "subDictOrAdd":
+            regex_word_block.subDictOrAdd("U.*")
+        else:
+            getattr(regex_word_block, method)("U.*", solver_dict("GAMG"))
+    assert regex_word_block.keys() == [Pattern("U.*")]
+    assert regex_word_block.subDict("Ux").get[str]("solver") == "PCG"
+    assert regex_word_block.subDict(Pattern("U.*")).get[str]("solver") == "PCG"
+
+
+def test_pattern_still_addresses_the_regex_entry(
+    regex_word_block: dictionary, no_warnings: None
+) -> None:
+    regex_word_block.subDictOrAdd(Pattern("U.*")).set("solver", Word("GAMG"))
+    assert regex_word_block.subDict("Ux").get[str]("solver") == "GAMG"
+    regex_word_block.set(Pattern("U.*"), 1.0)
+    assert regex_word_block.get[float]("Ux") == 1.0
+    assert regex_word_block.remove(Pattern("U.*"))
+    assert regex_word_block.keys() == []
 
 
 @pytest.mark.parametrize("method", ["set", "add"])

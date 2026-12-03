@@ -23,7 +23,10 @@
 * writes are literal: `set`, `add`, `subDictOrAdd` and `remove` with a str key
   address only the literal entry spelled so. `set("k", dictionary())` no longer
   clears a matching `"(U|k)"` block, and `subDictOrAdd("k")` adds a literal `k`
-  instead of returning the `"(U|k)"` block
+  instead of returning the `"(U|k)"` block. A dictionary holds one entry per
+  spelling, so `set`, `add` and `subDictOrAdd` raise `ValueError` for a str key
+  that spells a regex entry (`"U.*"` next to `Pattern("U.*")`), and
+  `remove("U.*")` leaves that entry and returns `False`
 * `set` and `add` take the same values: a `str` is read as dictionary tokens
   (`"Gauss linear"` writes `Gauss linear;`, `"1e-6"` a number), an `int` writes
   a label (`10000000`, not `1e+07`), a `bool` writes `true`/`false` (was `1`/`0`),
@@ -54,8 +57,6 @@ Each still works and emits a `DeprecationWarning`:
   use `get[T](key)` (`get[Word]`, `get[float]`, `get[vector]`, ...)
 * `set`/`add` with a `Word` that is not a single word (`Word("Gauss linear")`):
   pass a `str`
-* a str key that spells a regex entry (`remove("(U|k)")`,
-  `subDictOrAdd("(U|k)")`, `set("(U|k)", ...)`): use `Pattern("(U|k)")`
 
 ## [0.7.3] - unreleased
 
