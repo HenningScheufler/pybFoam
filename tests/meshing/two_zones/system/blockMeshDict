@@ -1,0 +1,55 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  v2406                                 |
+|   \\  /    A nd           | Website:  www.openfoam.com                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      blockMeshDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+// A row of 5 unit cells along x: cellZone zoneA (x < 2, 2 cells) and
+// cellZone zoneB (x > 2, 3 cells).
+vertices
+(
+    (0 0 0) (2 0 0) (5 0 0) (0 1 0) (2 1 0) (5 1 0)
+    (0 0 1) (2 0 1) (5 0 1) (0 1 1) (2 1 1) (5 1 1)
+);
+
+blocks
+(
+    hex (0 1 4 3 6 7 10 9) zoneA (2 1 1) simpleGrading (1 1 1)
+    hex (1 2 5 4 7 8 11 10) zoneB (3 1 1) simpleGrading (1 1 1)
+);
+
+boundary
+(
+    walls
+    {
+        type wall;
+        faces
+        (
+            (0 1 7 6) (1 2 8 7)
+            (3 9 10 4) (4 10 11 5)
+            (0 6 9 3)
+            (2 5 11 8)
+        );
+    }
+    frontAndBack
+    {
+        type empty;
+        faces
+        (
+            (0 3 4 1) (1 4 5 2)
+            (6 7 10 9) (7 8 11 10)
+        );
+    }
+);
+
+// ************************************************************************* //

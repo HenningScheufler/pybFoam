@@ -1,14 +1,15 @@
 """python bindings for openfoam"""
 
 import typing
-from collections.abc import Iterator, Sequence
+import typing_extensions
+from collections.abc import Callable, Iterator, Sequence
 import enum
 from typing import Annotated, overload
 
 import numpy
-from numpy.typing import NDArray
+from numpy.typing import ArrayLike, NDArray
 
-from . import mules as mules
+from pybFoam.pybFoam_core import mules as mules
 
 
 @overload
@@ -24,10 +25,46 @@ class keyType:
     @overload
     def __init__(self, arg: str, /) -> None: ...
 
+class Pattern(keyType):
+    """
+    A regex key, written quoted in a dictionary file: d.set(Pattern("(U|k)"), 0.7)
+    """
+
+    def __init__(self, regex: str) -> None: ...
+
+    def __str__(self) -> str: ...
+
+    def __repr__(self) -> str: ...
+
+    def __eq__(self, arg: str | Pattern, /) -> bool: ...  # type: ignore[override]
+
+    def __hash__(self) -> int: ...
+
 class entry:
     pass
 
 class dictionary:
+    """
+    An OpenFOAM dictionary.
+
+    Keys: a str is a plain word, Pattern("(U|k)") a regex key (written quoted).
+    - Reads (found, isDict, subDict, entryType, isPattern, get[T], getOrDefault[T])
+      match as OpenFOAM does: a str finds the literal entry, else the first regex
+      entry that matches it; a Pattern finds only the regex entry spelled so.
+    - Writes and removal (set, add, subDictOrAdd, remove) are literal: a str
+      addresses only the literal entry spelled exactly so, a Pattern only the regex
+      entry; set("k", ...) never touches a "(U|k)" entry. A dictionary holds one
+      entry per spelling: set, add and subDictOrAdd raise ValueError for a str key
+      that spells a regex entry ("U.*" next to Pattern("U.*")), and for a str key
+      that is not one word as a dictionary file reads it ("div(phi,U)" is one word,
+      "(U|k)" or "a b" are not).
+
+    Values for set and add: str is text read as dictionary tokens ("Gauss linear"
+    is two words, "1e-6" a number), Word a single word, String a quoted string,
+    bool true/false, int a label, float a scalar, vector, tensor, wordList,
+    scalarField, vectorField, tensorField, labelList or a dictionary.
+    """
+
     @overload
     def __init__(self, arg: str, /) -> None: ...
 
@@ -35,7 +72,7 @@ class dictionary:
     def __init__(self) -> None: ...
 
     @overload
-    def __init__(self, arg: dictionary) -> None: ...
+    def __init__(self, arg: dictionary, /) -> None: ...
 
     @staticmethod
     def read(arg: str, /) -> dictionary: ...
@@ -44,95 +81,76 @@ class dictionary:
 
     def clear(self) -> None: ...
 
-    def found(self, arg: str, /) -> bool: ...
+    def found(self, arg: str | Pattern, /) -> bool: ...
 
-    def isDict(self, arg: str, /) -> bool: ...
+    def isDict(self, arg: str | Pattern, /) -> bool: ...
 
-    def subDict(self, arg: str, /) -> dictionary: ...
+    def subDict(self, arg: str | Pattern, /) -> dictionary: ...
 
-    def subDictOrAdd(self, arg: str, /) -> dictionary: ...
+    def entryType(self, key: str | Pattern) -> typing.Literal["dict", "label", "scalar", "bool", "word", "string", "list"]:
+        """
+        The kind of an entry: 'dict', 'label', 'scalar', 'bool', 'word', 'string' or 'list'
+        """
 
-    def remove(self, arg: str, /) -> bool: ...
+    def isPattern(self, key: str | Pattern) -> bool:
+        """
+        Whether the entry that key reads, as found and get do, has a regex key: isPattern("k") is True if only "(U|k)" matches k
+        """
+
+    def keys(self) -> list[str | Pattern]:
+        """
+        The keys in order, as stored: a str for a literal key, a Pattern for a regex key
+        """
+
+    def subDictOrAdd(self, arg: str | Pattern, /) -> dictionary: ...
+
+    def remove(self, arg: str | Pattern, /) -> bool: ...
 
     def write(self, arg: str, /) -> None: ...
 
     def print(self) -> None: ...
 
-    def get_word(self, arg: str, /) -> Word: ...
+    @typing_extensions.deprecated("Use get[T](key)")
+    def get_word(self, arg: str, /) -> Word:
+        """Deprecated: use get[T](key)"""
 
-    def get_scalar(self, arg: str, /) -> float: ...
+    @typing_extensions.deprecated("Use get[T](key)")
+    def get_scalar(self, arg: str, /) -> float:
+        """Deprecated: use get[T](key)"""
 
-    def get_vector(self, arg: str, /) -> vector: ...
+    @typing_extensions.deprecated("Use get[T](key)")
+    def get_vector(self, arg: str, /) -> vector:
+        """Deprecated: use get[T](key)"""
 
-    def get_tensor(self, arg: str, /) -> tensor: ...
+    @typing_extensions.deprecated("Use get[T](key)")
+    def get_tensor(self, arg: str, /) -> tensor:
+        """Deprecated: use get[T](key)"""
 
-    def get_wordList(self, arg: str, /) -> wordList: ...
+    @typing_extensions.deprecated("Use get[T](key)")
+    def get_wordList(self, arg: str, /) -> wordList:
+        """Deprecated: use get[T](key)"""
 
-    def get_scalarField(self, arg: str, /) -> scalarField: ...
+    @typing_extensions.deprecated("Use get[T](key)")
+    def get_scalarField(self, arg: str, /) -> scalarField:
+        """Deprecated: use get[T](key)"""
 
-    def get_vectorField(self, arg: str, /) -> vectorField: ...
+    @typing_extensions.deprecated("Use get[T](key)")
+    def get_vectorField(self, arg: str, /) -> vectorField:
+        """Deprecated: use get[T](key)"""
 
-    def get_tensorField(self, arg: str, /) -> tensorField: ...
+    @typing_extensions.deprecated("Use get[T](key)")
+    def get_tensorField(self, arg: str, /) -> tensorField:
+        """Deprecated: use get[T](key)"""
 
-    @overload
-    def set(self, arg0: str, arg1: Word, /) -> None: ...
-
-    @overload
-    def set(self, arg0: str, arg1: bool, /) -> None: ...
-
-    @overload
-    def set(self, arg0: str, arg1: float, /) -> None: ...
-
-    @overload
-    def set(self, arg0: str, arg1: vector, /) -> None: ...
-
-    @overload
-    def set(self, arg0: str, arg1: tensor, /) -> None: ...
-
-    @overload
-    def set(self, arg0: str, arg1: wordList, /) -> None: ...
-
-    @overload
-    def set(self, arg0: str, arg1: scalarField, /) -> None: ...
-
-    @overload
-    def set(self, arg0: str, arg1: vectorField, /) -> None: ...
-
-    @overload
-    def set(self, arg0: str, arg1: tensorField, /) -> None: ...
-
-    @overload
-    def set(self, arg0: str, arg1: labelList, /) -> None: ...
-
-    @overload
-    def set(self, arg0: str, arg1: dictionary, /) -> None: ...
+    def set(self, key: str | Pattern, value: str | Word | String | bool | int | float | vector | tensor | wordList | scalarField | vectorField | tensorField | labelList | dictionary) -> None:
+        """Sets the entry stored under key, replacing it if there is one"""
 
     @overload
     def add(self, arg0: entry, arg1: bool, /) -> None: ...
 
     @overload
-    def add(self, key: str, value: Word) -> None: ...
-
-    @overload
-    def add(self, arg0: str, arg1: float, /) -> None: ...
-
-    @overload
-    def add(self, arg0: str, arg1: vector, /) -> None: ...
-
-    @overload
-    def add(self, arg0: str, arg1: tensor, /) -> None: ...
-
-    @overload
-    def add(self, arg0: str, arg1: wordList, /) -> None: ...
-
-    @overload
-    def add(self, arg0: str, arg1: scalarField, /) -> None: ...
-
-    @overload
-    def add(self, arg0: str, arg1: vectorField, /) -> None: ...
-
-    @overload
-    def add(self, arg0: str, arg1: tensorField, /) -> None: ...
+    def add(self, key: str | Pattern, value: str | Word | String | bool | int | float | vector | tensor | wordList | scalarField | vectorField | tensorField | labelList | dictionary) -> None:
+        """Adds the entry under key; an entry already stored under key is kept"""
 
     def lookupSolverPerformanceScalarList(self, arg: str, /) -> list[SolverScalarPerformance]: ...
 
@@ -146,11 +164,18 @@ class dictionary:
     @property
     def getOrDefault(self) -> DictionaryGetOrDefaultProxy: ...
 
+_T = typing.TypeVar("_T")
+_T_co = typing.TypeVar("_T_co", covariant=True)
+_D = typing.TypeVar("_D")
+
+class _GetOrDefault(typing.Protocol[_T_co]):
+    def __call__(self, key: str | Pattern, default_value: _D) -> _T_co | _D: ...
+
 class DictionaryGetProxy:
-    def __getitem__(self, arg: object, /) -> typing.Callable[..., typing.Any]: ...
+    def __getitem__(self, arg: type[_T], /) -> typing.Callable[[str | Pattern], _T]: ...
 
 class DictionaryGetOrDefaultProxy:
-    def __getitem__(self, arg: object, /) -> typing.Callable[..., typing.Any]: ...
+    def __getitem__(self, arg: type[_T], /) -> _GetOrDefault[_T]: ...
 
 def selectTimes(arg0: Time, arg1: Sequence[str], /) -> instantList: ...
 
@@ -166,7 +191,10 @@ class Time:
 
     def setTime(self, arg0: instant, arg1: int, /) -> None: ...
 
-    def setDeltaT(self, newDeltaT: float, adjust: bool = True) -> None: ...
+    def setDeltaT(self, newDeltaT: float, adjust: bool = True) -> None:
+        """
+        Set deltaT. adjust=True (the OpenFOAM default) also runs adjustDeltaT(), snapping the step onto the next adjustableRunTime write time; pass False when the caller already owns that snapping.
+        """
 
     def value(self) -> float: ...
 
@@ -202,12 +230,16 @@ class Time:
     def timeName(self) -> Word: ...
 
 class fileName:
+    @overload
     def __init__(self, arg: str, /) -> None: ...
+
+    @overload
+    def __init__(self, arg: Word, /) -> None: ...
 
     def __str__(self) -> str: ...
 
 class IOobject:
-    def __init__(self, name: Word, instance: fileName, registry: Time, readOpt: IOobject.readOption = IOobject.readOption.NO_READ, writeOpt: IOobject.writeOption = IOobject.writeOption.NO_WRITE) -> None: ...
+    def __init__(self, name: Word | str, instance: fileName | Word | str, registry: Time, readOpt: IOobject.readOption = IOobject.readOption.NO_READ, writeOpt: IOobject.writeOption = IOobject.writeOption.NO_WRITE) -> None: ...
 
     class readOption(enum.Enum):
         NO_READ = 0
@@ -298,8 +330,23 @@ class polyPatch:
 
     def type(self) -> Word: ...
 
-def createMesh(time: Time, autoWrite: bool = False) -> fvMesh:
-    """Create a mesh from a Time object"""
+    def localPoints(self) -> NDArray[numpy.float64]:
+        """
+        The patch's points, shape (nPoints, 3), in local point order (the order of meshPoints() and of a point field's patch values)
+        """
+
+    def meshPoints(self) -> NDArray[numpy.int32]:
+        """
+        The mesh point index of each local point, shape (nPoints,): localPoints() == mesh.points()[meshPoints()]
+        """
+
+    def faceCentres(self) -> NDArray[numpy.float64]:
+        """The patch's face centres, shape (size(), 3)"""
+
+def createMesh(time: Time, autoWrite: bool = False, region: str = 'region0') -> fvMesh:
+    """
+    Create the mesh of region `region` (constant/<region>/polyMesh; fields in <time>/<region>/, fvSchemes and fvSolution in system/<region>/) from a Time object
+    """
 
 class fvBoundaryMesh:
     def size(self) -> int: ...
@@ -324,7 +371,7 @@ class fvPatch:
     def coupled(self) -> bool: ...
 
 class fvMesh:
-    def __init__(self, time: Time, autoWrite: bool = False) -> None: ...
+    def __init__(self, time: Time, autoWrite: bool = False, region: str = 'region0') -> None: ...
 
     @staticmethod
     def fromPolyMesh(polyMesh: polyMesh, autoWrite: bool = False) -> fvMesh:
@@ -339,6 +386,8 @@ class fvMesh:
     def nInternalFaces(self) -> int: ...
 
     def points(self) -> vectorField: ...
+
+    def boundaryMesh(self) -> polyBoundaryMesh: ...
 
     def time(self) -> Time: ...
 
@@ -382,12 +431,27 @@ class fvMesh:
 
     def dynamic(self) -> bool: ...
 
-    def phi(self) -> surfaceScalarField:
-        """Mesh motion flux; only a moving mesh has one."""
+    def phi(self) -> surfaceScalarField: ...
+
+    def movePoints(self, points: vectorField) -> None:
+        """
+        Move the mesh to points (as many as nPoints()); keeps the old-time geometry within one time index
+        """
 
 class dynamicFvMesh(fvMesh):
+    @overload
     @staticmethod
     def New(arg0: argList, arg1: Time, /) -> dynamicFvMesh: ...
+
+    @overload
+    @staticmethod
+    def New(io: IOobject) -> dynamicFvMesh:
+        """
+        The mesh named io.name(), e.g. a region's: IOobject(region, time.timeName(), time, IOobject.MUST_READ). A moving mesh when constant/<region>/dynamicMeshDict selects one, else a static mesh.
+        """
+
+    def update(self) -> bool:
+        """Move (or change) the mesh for the current time; True if it changed"""
 
     def updateMesh(self) -> bool: ...
 
@@ -400,7 +464,7 @@ class instant:
 
 class Word:
     @overload
-    def __init__(self, arg: Word) -> None: ...
+    def __init__(self, arg: Word, /) -> None: ...
 
     @overload
     def __init__(self, arg: str, /) -> None: ...
@@ -413,9 +477,20 @@ class Word:
 
     def __hash__(self) -> int: ...
 
+class String:
+    """
+    A quoted string value: d.set("file", String("a b.stl")) writes file "a b.stl";
+    """
+
+    def __init__(self, text: str) -> None: ...
+
+    def __str__(self) -> str: ...
+
+    def __repr__(self) -> str: ...
+
 class vector:
     @overload
-    def __init__(self, arg: vector) -> None: ...
+    def __init__(self, arg: vector, /) -> None: ...
 
     @overload
     def __init__(self, arg: Sequence[float], /) -> None: ...
@@ -457,7 +532,7 @@ class vector:
 
 class tensor:
     @overload
-    def __init__(self, arg: tensor) -> None: ...
+    def __init__(self, arg: tensor, /) -> None: ...
 
     @overload
     def __init__(self, arg: Sequence[float], /) -> None: ...
@@ -496,7 +571,7 @@ class tensor:
 
 class symmTensor:
     @overload
-    def __init__(self, arg: symmTensor) -> None: ...
+    def __init__(self, arg: symmTensor, /) -> None: ...
 
     @overload
     def __init__(self, arg: Sequence[float], /) -> None: ...
@@ -889,14 +964,14 @@ class instantList:
 
 class faceList:
     @overload
-    def __init__(self, arg: faceList) -> None: ...
+    def __init__(self, arg: faceList, /) -> None: ...
 
     @overload
     def __init__(self, faces: Sequence[Sequence[int]]) -> None: ...
 
 class boolList:
     @overload
-    def __init__(self, arg: boolList) -> None: ...
+    def __init__(self, arg: boolList, /) -> None: ...
 
     @overload
     def __init__(self, vec: Sequence[bool]) -> None: ...
@@ -919,7 +994,7 @@ class labelList:
     def __init__(self, arg0: int, arg1: int, /) -> None: ...
 
     @overload
-    def __init__(self, arg: labelList) -> None: ...
+    def __init__(self, arg: labelList, /) -> None: ...
 
     @overload
     def __init__(self, vec: Sequence[int]) -> None: ...
@@ -936,7 +1011,7 @@ class labelList:
 
 class wordList:
     @overload
-    def __init__(self, arg: wordList) -> None: ...
+    def __init__(self, arg: wordList, /) -> None: ...
 
     @overload
     def __init__(self, arg: Sequence[str], /) -> None: ...
@@ -956,7 +1031,7 @@ class scalarField:
     def __init__(self) -> None: ...
 
     @overload
-    def __init__(self, arg: scalarField) -> None: ...
+    def __init__(self, arg: scalarField, /) -> None: ...
 
     @overload
     def __init__(self, arg: tmp_scalarField, /) -> None: ...
@@ -1085,7 +1160,7 @@ class vectorField:
     def __init__(self) -> None: ...
 
     @overload
-    def __init__(self, arg: vectorField) -> None: ...
+    def __init__(self, arg: vectorField, /) -> None: ...
 
     @overload
     def __init__(self, arg: tmp_vectorField, /) -> None: ...
@@ -1244,7 +1319,7 @@ class tensorField:
     def __init__(self) -> None: ...
 
     @overload
-    def __init__(self, arg: tensorField) -> None: ...
+    def __init__(self, arg: tensorField, /) -> None: ...
 
     @overload
     def __init__(self, arg: tmp_tensorField, /) -> None: ...
@@ -1376,7 +1451,7 @@ class symmTensorField:
     def __init__(self) -> None: ...
 
     @overload
-    def __init__(self, arg: symmTensorField) -> None: ...
+    def __init__(self, arg: symmTensorField, /) -> None: ...
 
     @overload
     def __init__(self, arg: tmp_symmTensorField, /) -> None: ...
@@ -1719,16 +1794,16 @@ class tmp_volScalarField:
     def __sub__(self, arg: float, /) -> tmp_volScalarField: ...
 
     @overload
-    def __mul__(self, arg: volScalarField, /) -> tmp_volScalarField: ...
-
-    @overload
-    def __mul__(self, arg: tmp_volScalarField, /) -> tmp_volScalarField: ...
-
-    @overload
     def __mul__(self, arg: float, /) -> tmp_volScalarField: ...
 
     @overload
     def __mul__(self, arg: dimensionedScalar, /) -> tmp_volScalarField: ...
+
+    @overload
+    def __mul__(self, arg: volScalarField, /) -> tmp_volScalarField: ...
+
+    @overload
+    def __mul__(self, arg: tmp_volScalarField, /) -> tmp_volScalarField: ...
 
     @overload
     def __mul__(self, arg: volVectorField, /) -> tmp_volVectorField: ...
@@ -1760,16 +1835,13 @@ class tmp_volScalarField:
 
 class volScalarField:
     @overload
-    def __init__(self, arg: volScalarField) -> None: ...
+    def __init__(self, arg: volScalarField, /) -> None: ...
 
     @overload
     def __init__(self, arg: tmp_volScalarField, /) -> None: ...
 
     @overload
     def __init__(self, arg0: Word, arg1: tmp_volScalarField, /) -> None: ...
-
-    @staticmethod
-    def uniform(name: str, mesh: fvMesh, value: dimensionedScalar, patchFieldTypes: list[str]) -> volScalarField: ...
 
     def correctBoundaryConditions(self) -> None: ...
 
@@ -1791,7 +1863,7 @@ class volScalarField:
 
     @overload
     @staticmethod
-    def read_field(mesh: fvMesh, name: str, *, default: typing.Callable[[], volScalarField | tmp_volScalarField]) -> volScalarField: ...
+    def read_field(mesh: fvMesh, name: str, *, default: Callable[[], volScalarField | tmp_volScalarField]) -> volScalarField: ...
 
     @staticmethod
     def read_internal_field(mesh: fvMesh, name: str) -> scalarField: ...
@@ -1833,16 +1905,16 @@ class volScalarField:
     def __sub__(self, arg: float, /) -> tmp_volScalarField: ...
 
     @overload
-    def __mul__(self, arg: volScalarField, /) -> tmp_volScalarField: ...
-
-    @overload
-    def __mul__(self, arg: tmp_volScalarField, /) -> tmp_volScalarField: ...
-
-    @overload
     def __mul__(self, arg: float, /) -> tmp_volScalarField: ...
 
     @overload
     def __mul__(self, arg: dimensionedScalar, /) -> tmp_volScalarField: ...
+
+    @overload
+    def __mul__(self, arg: volScalarField, /) -> tmp_volScalarField: ...
+
+    @overload
+    def __mul__(self, arg: tmp_volScalarField, /) -> tmp_volScalarField: ...
 
     @overload
     def __mul__(self, arg: volVectorField, /) -> tmp_volVectorField: ...
@@ -1856,11 +1928,7 @@ class volScalarField:
     @overload
     def __mul__(self, arg: tmp_volTensorField, /) -> tmp_volTensorField: ...
 
-    @overload
-    def __truediv__(self, arg: volScalarField, /) -> tmp_volScalarField: ...
-
-    @overload
-    def __truediv__(self, arg: tmp_volScalarField, /) -> tmp_volScalarField: ...
+    def __rmul__(self, arg: float, /) -> tmp_volScalarField: ...
 
     @overload
     def __truediv__(self, arg: float, /) -> tmp_volScalarField: ...
@@ -1868,11 +1936,13 @@ class volScalarField:
     @overload
     def __truediv__(self, arg: dimensionedScalar, /) -> tmp_volScalarField: ...
 
-    def __rmul__(self, arg: float, /) -> tmp_volScalarField: ...
+    @overload
+    def __truediv__(self, arg: volScalarField, /) -> tmp_volScalarField: ...
+
+    @overload
+    def __truediv__(self, arg: tmp_volScalarField, /) -> tmp_volScalarField: ...
 
     def __neg__(self) -> tmp_volScalarField: ...
-
-    def select(self, arg: bool, /) -> Word: ...
 
     @overload
     def assign(self, arg: volScalarField, /) -> None: ...
@@ -1880,17 +1950,40 @@ class volScalarField:
     @overload
     def assign(self, arg: tmp_volScalarField, /) -> None: ...
 
-    @overload
-    def relax(self) -> None: ...
+    @overload  # type: ignore[override]
+    def __eq__(self, other: volScalarField) -> None: ...
 
     @overload
-    def relax(self, arg: float, /) -> None: ...
+    def __eq__(self, other: tmp_volScalarField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of the cells and every patch, fixedValue ones included; returns None.
+        """
+
+    @overload
+    def __eq__(self, value: dimensionedScalar) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of a uniform value to the cells and every patch; returns None.
+        """
+
+    @overload  # type: ignore[override]
+    def __ne__(self, arg: volScalarField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_volScalarField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: dimensionedScalar, /) -> bool: ...
 
     def storePrevIter(self) -> None: ...
 
     def needReference(self) -> bool: ...
+
     def fixesValue(self, patchi: int) -> bool: ...
+
     def dimensions(self) -> dimensionSet: ...
+
+    @staticmethod
+    def uniform(name: str, mesh: fvMesh, value: dimensionedScalar, patchFieldTypes: Sequence[str]) -> volScalarField: ...
 
     def mesh(self) -> fvMesh: ...
 
@@ -1902,7 +1995,68 @@ class volScalarField:
 
     def setTimeIndex(self, index: int) -> None: ...
 
+    def select(self, arg: bool, /) -> Word: ...
+
+    @overload
+    def relax(self) -> None: ...
+
+    @overload
+    def relax(self, arg: float, /) -> None: ...
+
+    class Boundary:
+        def __len__(self) -> int: ...
+
+        @overload
+        def __getitem__(self, arg: int, /) -> fvPatchScalarField: ...
+
+        @overload
+        def __getitem__(self, arg: str, /) -> fvPatchScalarField: ...
+
+    def boundaryFieldRef(self) -> volScalarField.Boundary:
+        """
+        The patch fields, indexed by patch index or name. field.boundaryFieldRef()[patch] == values sets one patch's values whatever its boundary condition (OpenFOAM's forced assignment).
+        """
+
     def __rtruediv__(self, arg: float, /) -> tmp_volScalarField: ...
+
+class fvPatchScalarField:
+    """
+    One patch's boundary condition of a geometric field, from field.boundaryFieldRef()[patch]. `pf == values` is OpenFOAM's forced assignment: it sets the patch values whatever the boundary condition, fixedValue included, and returns None. (Assigning field[patch] = values is OpenFOAM's `=`, which a fixedValue patch ignores.)
+    """
+
+    @overload  # type: ignore[override]
+    def __eq__(self, values: scalarField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of one value per patch face (point for a point field); returns None. A point patch without values of its own (zeroGradient, slip, ...) ignores it, as in OpenFOAM.
+        """
+
+    @overload
+    def __eq__(self, value: float) -> None:
+        """Forced assignment of a uniform value; returns None."""
+
+    @overload
+    def __eq__(self, values: tmp_scalarField) -> None:
+        """Forced assignment from a tmp field; returns None."""
+
+    @overload
+    def __eq__(self, values: ArrayLike) -> None:
+        """
+        Forced assignment from an array of shape (n,) or (n, nComponents); returns None.
+        """
+
+    def __ne__(self, arg: object, /) -> bool: ...
+
+    def __len__(self) -> int: ...
+
+    def size(self) -> int: ...
+
+    def name(self) -> str: ...
+
+    def type(self) -> str: ...
+
+    def fixesValue(self) -> bool: ...
+
+    def coupled(self) -> bool: ...
 
 @overload
 def write(arg: volScalarField, /) -> None: ...
@@ -1927,6 +2081,12 @@ def write(arg: surfaceTensorField, /) -> None: ...
 
 @overload
 def write(arg: surfaceSymmTensorField, /) -> None: ...
+
+@overload
+def write(arg: pointScalarField, /) -> None: ...
+
+@overload
+def write(arg: pointVectorField, /) -> None: ...
 
 class tmp_volVectorField:
     def __call__(self) -> volVectorField: ...
@@ -1954,16 +2114,16 @@ class tmp_volVectorField:
     def __sub__(self, arg: dimensionedVector, /) -> tmp_volVectorField: ...
 
     @overload
-    def __mul__(self, arg: volScalarField, /) -> tmp_volVectorField: ...
-
-    @overload
-    def __mul__(self, arg: tmp_volScalarField, /) -> tmp_volVectorField: ...
-
-    @overload
     def __mul__(self, arg: float, /) -> tmp_volVectorField: ...
 
     @overload
     def __mul__(self, arg: dimensionedScalar, /) -> tmp_volVectorField: ...
+
+    @overload
+    def __mul__(self, arg: volScalarField, /) -> tmp_volVectorField: ...
+
+    @overload
+    def __mul__(self, arg: tmp_volScalarField, /) -> tmp_volVectorField: ...
 
     def __rmul__(self, arg: float, /) -> tmp_volVectorField: ...
 
@@ -1971,7 +2131,7 @@ class tmp_volVectorField:
 
 class volVectorField:
     @overload
-    def __init__(self, arg: volVectorField) -> None: ...
+    def __init__(self, arg: volVectorField, /) -> None: ...
 
     @overload
     def __init__(self, arg: tmp_volVectorField, /) -> None: ...
@@ -1999,7 +2159,7 @@ class volVectorField:
 
     @overload
     @staticmethod
-    def read_field(mesh: fvMesh, name: str, *, default: typing.Callable[[], volVectorField | tmp_volVectorField]) -> volVectorField: ...
+    def read_field(mesh: fvMesh, name: str, *, default: Callable[[], volVectorField | tmp_volVectorField]) -> volVectorField: ...
 
     @staticmethod
     def read_internal_field(mesh: fvMesh, name: str) -> vectorField: ...
@@ -2035,22 +2195,18 @@ class volVectorField:
     def __sub__(self, arg: dimensionedVector, /) -> tmp_volVectorField: ...
 
     @overload
-    def __mul__(self, arg: volScalarField, /) -> tmp_volVectorField: ...
-
-    @overload
-    def __mul__(self, arg: tmp_volScalarField, /) -> tmp_volVectorField: ...
-
-    @overload
     def __mul__(self, arg: float, /) -> tmp_volVectorField: ...
 
     @overload
     def __mul__(self, arg: dimensionedScalar, /) -> tmp_volVectorField: ...
 
     @overload
-    def __truediv__(self, arg: volScalarField, /) -> tmp_volVectorField: ...
+    def __mul__(self, arg: volScalarField, /) -> tmp_volVectorField: ...
 
     @overload
-    def __truediv__(self, arg: tmp_volScalarField, /) -> tmp_volVectorField: ...
+    def __mul__(self, arg: tmp_volScalarField, /) -> tmp_volVectorField: ...
+
+    def __rmul__(self, arg: float, /) -> tmp_volVectorField: ...
 
     @overload
     def __truediv__(self, arg: float, /) -> tmp_volVectorField: ...
@@ -2058,11 +2214,13 @@ class volVectorField:
     @overload
     def __truediv__(self, arg: dimensionedScalar, /) -> tmp_volVectorField: ...
 
-    def __rmul__(self, arg: float, /) -> tmp_volVectorField: ...
+    @overload
+    def __truediv__(self, arg: volScalarField, /) -> tmp_volVectorField: ...
+
+    @overload
+    def __truediv__(self, arg: tmp_volScalarField, /) -> tmp_volVectorField: ...
 
     def __neg__(self) -> tmp_volVectorField: ...
-
-    def select(self, arg: bool, /) -> Word: ...
 
     @overload
     def assign(self, arg: volVectorField, /) -> None: ...
@@ -2070,17 +2228,40 @@ class volVectorField:
     @overload
     def assign(self, arg: tmp_volVectorField, /) -> None: ...
 
-    @overload
-    def relax(self) -> None: ...
+    @overload  # type: ignore[override]
+    def __eq__(self, other: volVectorField) -> None: ...
 
     @overload
-    def relax(self, arg: float, /) -> None: ...
+    def __eq__(self, other: tmp_volVectorField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of the cells and every patch, fixedValue ones included; returns None.
+        """
+
+    @overload
+    def __eq__(self, value: dimensionedVector) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of a uniform value to the cells and every patch; returns None.
+        """
+
+    @overload  # type: ignore[override]
+    def __ne__(self, arg: volVectorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_volVectorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: dimensionedVector, /) -> bool: ...
 
     def storePrevIter(self) -> None: ...
 
     def needReference(self) -> bool: ...
+
     def fixesValue(self, patchi: int) -> bool: ...
+
     def dimensions(self) -> dimensionSet: ...
+
+    @staticmethod
+    def uniform(name: str, mesh: fvMesh, value: dimensionedVector, patchFieldTypes: Sequence[str]) -> volVectorField: ...
 
     def mesh(self) -> fvMesh: ...
 
@@ -2091,6 +2272,67 @@ class volVectorField:
     def timeIndex(self) -> int: ...
 
     def setTimeIndex(self, index: int) -> None: ...
+
+    def select(self, arg: bool, /) -> Word: ...
+
+    @overload
+    def relax(self) -> None: ...
+
+    @overload
+    def relax(self, arg: float, /) -> None: ...
+
+    class Boundary:
+        def __len__(self) -> int: ...
+
+        @overload
+        def __getitem__(self, arg: int, /) -> fvPatchVectorField: ...
+
+        @overload
+        def __getitem__(self, arg: str, /) -> fvPatchVectorField: ...
+
+    def boundaryFieldRef(self) -> volVectorField.Boundary:
+        """
+        The patch fields, indexed by patch index or name. field.boundaryFieldRef()[patch] == values sets one patch's values whatever its boundary condition (OpenFOAM's forced assignment).
+        """
+
+class fvPatchVectorField:
+    """
+    One patch's boundary condition of a geometric field, from field.boundaryFieldRef()[patch]. `pf == values` is OpenFOAM's forced assignment: it sets the patch values whatever the boundary condition, fixedValue included, and returns None. (Assigning field[patch] = values is OpenFOAM's `=`, which a fixedValue patch ignores.)
+    """
+
+    @overload  # type: ignore[override]
+    def __eq__(self, values: vectorField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of one value per patch face (point for a point field); returns None. A point patch without values of its own (zeroGradient, slip, ...) ignores it, as in OpenFOAM.
+        """
+
+    @overload
+    def __eq__(self, value: vector) -> None:
+        """Forced assignment of a uniform value; returns None."""
+
+    @overload
+    def __eq__(self, values: tmp_vectorField) -> None:
+        """Forced assignment from a tmp field; returns None."""
+
+    @overload
+    def __eq__(self, values: ArrayLike) -> None:
+        """
+        Forced assignment from an array of shape (n,) or (n, nComponents); returns None.
+        """
+
+    def __ne__(self, arg: object, /) -> bool: ...
+
+    def __len__(self) -> int: ...
+
+    def size(self) -> int: ...
+
+    def name(self) -> str: ...
+
+    def type(self) -> str: ...
+
+    def fixesValue(self) -> bool: ...
+
+    def coupled(self) -> bool: ...
 
 class tmp_volTensorField:
     def __call__(self) -> volTensorField: ...
@@ -2118,16 +2360,16 @@ class tmp_volTensorField:
     def __sub__(self, arg: dimensionedTensor, /) -> tmp_volTensorField: ...
 
     @overload
-    def __mul__(self, arg: volScalarField, /) -> tmp_volTensorField: ...
-
-    @overload
-    def __mul__(self, arg: tmp_volScalarField, /) -> tmp_volTensorField: ...
-
-    @overload
     def __mul__(self, arg: float, /) -> tmp_volTensorField: ...
 
     @overload
     def __mul__(self, arg: dimensionedScalar, /) -> tmp_volTensorField: ...
+
+    @overload
+    def __mul__(self, arg: volScalarField, /) -> tmp_volTensorField: ...
+
+    @overload
+    def __mul__(self, arg: tmp_volScalarField, /) -> tmp_volTensorField: ...
 
     def __rmul__(self, arg: float, /) -> tmp_volTensorField: ...
 
@@ -2135,7 +2377,7 @@ class tmp_volTensorField:
 
 class volTensorField:
     @overload
-    def __init__(self, arg: volTensorField) -> None: ...
+    def __init__(self, arg: volTensorField, /) -> None: ...
 
     @overload
     def __init__(self, arg: tmp_volTensorField, /) -> None: ...
@@ -2163,7 +2405,7 @@ class volTensorField:
 
     @overload
     @staticmethod
-    def read_field(mesh: fvMesh, name: str, *, default: typing.Callable[[], volTensorField | tmp_volTensorField]) -> volTensorField: ...
+    def read_field(mesh: fvMesh, name: str, *, default: Callable[[], volTensorField | tmp_volTensorField]) -> volTensorField: ...
 
     @staticmethod
     def read_internal_field(mesh: fvMesh, name: str) -> tensorField: ...
@@ -2199,22 +2441,18 @@ class volTensorField:
     def __sub__(self, arg: dimensionedTensor, /) -> tmp_volTensorField: ...
 
     @overload
-    def __mul__(self, arg: volScalarField, /) -> tmp_volTensorField: ...
-
-    @overload
-    def __mul__(self, arg: tmp_volScalarField, /) -> tmp_volTensorField: ...
-
-    @overload
     def __mul__(self, arg: float, /) -> tmp_volTensorField: ...
 
     @overload
     def __mul__(self, arg: dimensionedScalar, /) -> tmp_volTensorField: ...
 
     @overload
-    def __truediv__(self, arg: volScalarField, /) -> tmp_volTensorField: ...
+    def __mul__(self, arg: volScalarField, /) -> tmp_volTensorField: ...
 
     @overload
-    def __truediv__(self, arg: tmp_volScalarField, /) -> tmp_volTensorField: ...
+    def __mul__(self, arg: tmp_volScalarField, /) -> tmp_volTensorField: ...
+
+    def __rmul__(self, arg: float, /) -> tmp_volTensorField: ...
 
     @overload
     def __truediv__(self, arg: float, /) -> tmp_volTensorField: ...
@@ -2222,11 +2460,13 @@ class volTensorField:
     @overload
     def __truediv__(self, arg: dimensionedScalar, /) -> tmp_volTensorField: ...
 
-    def __rmul__(self, arg: float, /) -> tmp_volTensorField: ...
+    @overload
+    def __truediv__(self, arg: volScalarField, /) -> tmp_volTensorField: ...
+
+    @overload
+    def __truediv__(self, arg: tmp_volScalarField, /) -> tmp_volTensorField: ...
 
     def __neg__(self) -> tmp_volTensorField: ...
-
-    def select(self, arg: bool, /) -> Word: ...
 
     @overload
     def assign(self, arg: volTensorField, /) -> None: ...
@@ -2234,17 +2474,40 @@ class volTensorField:
     @overload
     def assign(self, arg: tmp_volTensorField, /) -> None: ...
 
-    @overload
-    def relax(self) -> None: ...
+    @overload  # type: ignore[override]
+    def __eq__(self, other: volTensorField) -> None: ...
 
     @overload
-    def relax(self, arg: float, /) -> None: ...
+    def __eq__(self, other: tmp_volTensorField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of the cells and every patch, fixedValue ones included; returns None.
+        """
+
+    @overload
+    def __eq__(self, value: dimensionedTensor) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of a uniform value to the cells and every patch; returns None.
+        """
+
+    @overload  # type: ignore[override]
+    def __ne__(self, arg: volTensorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_volTensorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: dimensionedTensor, /) -> bool: ...
 
     def storePrevIter(self) -> None: ...
 
     def needReference(self) -> bool: ...
+
     def fixesValue(self, patchi: int) -> bool: ...
+
     def dimensions(self) -> dimensionSet: ...
+
+    @staticmethod
+    def uniform(name: str, mesh: fvMesh, value: dimensionedTensor, patchFieldTypes: Sequence[str]) -> volTensorField: ...
 
     def mesh(self) -> fvMesh: ...
 
@@ -2255,6 +2518,67 @@ class volTensorField:
     def timeIndex(self) -> int: ...
 
     def setTimeIndex(self, index: int) -> None: ...
+
+    def select(self, arg: bool, /) -> Word: ...
+
+    @overload
+    def relax(self) -> None: ...
+
+    @overload
+    def relax(self, arg: float, /) -> None: ...
+
+    class Boundary:
+        def __len__(self) -> int: ...
+
+        @overload
+        def __getitem__(self, arg: int, /) -> fvPatchTensorField: ...
+
+        @overload
+        def __getitem__(self, arg: str, /) -> fvPatchTensorField: ...
+
+    def boundaryFieldRef(self) -> volTensorField.Boundary:
+        """
+        The patch fields, indexed by patch index or name. field.boundaryFieldRef()[patch] == values sets one patch's values whatever its boundary condition (OpenFOAM's forced assignment).
+        """
+
+class fvPatchTensorField:
+    """
+    One patch's boundary condition of a geometric field, from field.boundaryFieldRef()[patch]. `pf == values` is OpenFOAM's forced assignment: it sets the patch values whatever the boundary condition, fixedValue included, and returns None. (Assigning field[patch] = values is OpenFOAM's `=`, which a fixedValue patch ignores.)
+    """
+
+    @overload  # type: ignore[override]
+    def __eq__(self, values: tensorField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of one value per patch face (point for a point field); returns None. A point patch without values of its own (zeroGradient, slip, ...) ignores it, as in OpenFOAM.
+        """
+
+    @overload
+    def __eq__(self, value: tensor) -> None:
+        """Forced assignment of a uniform value; returns None."""
+
+    @overload
+    def __eq__(self, values: tmp_tensorField) -> None:
+        """Forced assignment from a tmp field; returns None."""
+
+    @overload
+    def __eq__(self, values: ArrayLike) -> None:
+        """
+        Forced assignment from an array of shape (n,) or (n, nComponents); returns None.
+        """
+
+    def __ne__(self, arg: object, /) -> bool: ...
+
+    def __len__(self) -> int: ...
+
+    def size(self) -> int: ...
+
+    def name(self) -> str: ...
+
+    def type(self) -> str: ...
+
+    def fixesValue(self) -> bool: ...
+
+    def coupled(self) -> bool: ...
 
 class tmp_volSymmTensorField:
     def __call__(self) -> volSymmTensorField: ...
@@ -2282,16 +2606,16 @@ class tmp_volSymmTensorField:
     def __sub__(self, arg: dimensionedSymmTensor, /) -> tmp_volSymmTensorField: ...
 
     @overload
-    def __mul__(self, arg: volScalarField, /) -> tmp_volSymmTensorField: ...
-
-    @overload
-    def __mul__(self, arg: tmp_volScalarField, /) -> tmp_volSymmTensorField: ...
-
-    @overload
     def __mul__(self, arg: float, /) -> tmp_volSymmTensorField: ...
 
     @overload
     def __mul__(self, arg: dimensionedScalar, /) -> tmp_volSymmTensorField: ...
+
+    @overload
+    def __mul__(self, arg: volScalarField, /) -> tmp_volSymmTensorField: ...
+
+    @overload
+    def __mul__(self, arg: tmp_volScalarField, /) -> tmp_volSymmTensorField: ...
 
     def __rmul__(self, arg: float, /) -> tmp_volSymmTensorField: ...
 
@@ -2299,7 +2623,7 @@ class tmp_volSymmTensorField:
 
 class volSymmTensorField:
     @overload
-    def __init__(self, arg: volSymmTensorField) -> None: ...
+    def __init__(self, arg: volSymmTensorField, /) -> None: ...
 
     @overload
     def __init__(self, arg: tmp_volSymmTensorField, /) -> None: ...
@@ -2327,7 +2651,7 @@ class volSymmTensorField:
 
     @overload
     @staticmethod
-    def read_field(mesh: fvMesh, name: str, *, default: typing.Callable[[], volSymmTensorField | tmp_volSymmTensorField]) -> volSymmTensorField: ...
+    def read_field(mesh: fvMesh, name: str, *, default: Callable[[], volSymmTensorField | tmp_volSymmTensorField]) -> volSymmTensorField: ...
 
     @staticmethod
     def read_internal_field(mesh: fvMesh, name: str) -> symmTensorField: ...
@@ -2363,22 +2687,18 @@ class volSymmTensorField:
     def __sub__(self, arg: dimensionedSymmTensor, /) -> tmp_volSymmTensorField: ...
 
     @overload
-    def __mul__(self, arg: volScalarField, /) -> tmp_volSymmTensorField: ...
-
-    @overload
-    def __mul__(self, arg: tmp_volScalarField, /) -> tmp_volSymmTensorField: ...
-
-    @overload
     def __mul__(self, arg: float, /) -> tmp_volSymmTensorField: ...
 
     @overload
     def __mul__(self, arg: dimensionedScalar, /) -> tmp_volSymmTensorField: ...
 
     @overload
-    def __truediv__(self, arg: volScalarField, /) -> tmp_volSymmTensorField: ...
+    def __mul__(self, arg: volScalarField, /) -> tmp_volSymmTensorField: ...
 
     @overload
-    def __truediv__(self, arg: tmp_volScalarField, /) -> tmp_volSymmTensorField: ...
+    def __mul__(self, arg: tmp_volScalarField, /) -> tmp_volSymmTensorField: ...
+
+    def __rmul__(self, arg: float, /) -> tmp_volSymmTensorField: ...
 
     @overload
     def __truediv__(self, arg: float, /) -> tmp_volSymmTensorField: ...
@@ -2386,11 +2706,13 @@ class volSymmTensorField:
     @overload
     def __truediv__(self, arg: dimensionedScalar, /) -> tmp_volSymmTensorField: ...
 
-    def __rmul__(self, arg: float, /) -> tmp_volSymmTensorField: ...
+    @overload
+    def __truediv__(self, arg: volScalarField, /) -> tmp_volSymmTensorField: ...
+
+    @overload
+    def __truediv__(self, arg: tmp_volScalarField, /) -> tmp_volSymmTensorField: ...
 
     def __neg__(self) -> tmp_volSymmTensorField: ...
-
-    def select(self, arg: bool, /) -> Word: ...
 
     @overload
     def assign(self, arg: volSymmTensorField, /) -> None: ...
@@ -2398,17 +2720,40 @@ class volSymmTensorField:
     @overload
     def assign(self, arg: tmp_volSymmTensorField, /) -> None: ...
 
-    @overload
-    def relax(self) -> None: ...
+    @overload  # type: ignore[override]
+    def __eq__(self, other: volSymmTensorField) -> None: ...
 
     @overload
-    def relax(self, arg: float, /) -> None: ...
+    def __eq__(self, other: tmp_volSymmTensorField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of the cells and every patch, fixedValue ones included; returns None.
+        """
+
+    @overload
+    def __eq__(self, value: dimensionedSymmTensor) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of a uniform value to the cells and every patch; returns None.
+        """
+
+    @overload  # type: ignore[override]
+    def __ne__(self, arg: volSymmTensorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_volSymmTensorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: dimensionedSymmTensor, /) -> bool: ...
 
     def storePrevIter(self) -> None: ...
 
     def needReference(self) -> bool: ...
+
     def fixesValue(self, patchi: int) -> bool: ...
+
     def dimensions(self) -> dimensionSet: ...
+
+    @staticmethod
+    def uniform(name: str, mesh: fvMesh, value: dimensionedSymmTensor, patchFieldTypes: Sequence[str]) -> volSymmTensorField: ...
 
     def mesh(self) -> fvMesh: ...
 
@@ -2419,6 +2764,67 @@ class volSymmTensorField:
     def timeIndex(self) -> int: ...
 
     def setTimeIndex(self, index: int) -> None: ...
+
+    def select(self, arg: bool, /) -> Word: ...
+
+    @overload
+    def relax(self) -> None: ...
+
+    @overload
+    def relax(self, arg: float, /) -> None: ...
+
+    class Boundary:
+        def __len__(self) -> int: ...
+
+        @overload
+        def __getitem__(self, arg: int, /) -> fvPatchSymmTensorField: ...
+
+        @overload
+        def __getitem__(self, arg: str, /) -> fvPatchSymmTensorField: ...
+
+    def boundaryFieldRef(self) -> volSymmTensorField.Boundary:
+        """
+        The patch fields, indexed by patch index or name. field.boundaryFieldRef()[patch] == values sets one patch's values whatever its boundary condition (OpenFOAM's forced assignment).
+        """
+
+class fvPatchSymmTensorField:
+    """
+    One patch's boundary condition of a geometric field, from field.boundaryFieldRef()[patch]. `pf == values` is OpenFOAM's forced assignment: it sets the patch values whatever the boundary condition, fixedValue included, and returns None. (Assigning field[patch] = values is OpenFOAM's `=`, which a fixedValue patch ignores.)
+    """
+
+    @overload  # type: ignore[override]
+    def __eq__(self, values: symmTensorField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of one value per patch face (point for a point field); returns None. A point patch without values of its own (zeroGradient, slip, ...) ignores it, as in OpenFOAM.
+        """
+
+    @overload
+    def __eq__(self, value: symmTensor) -> None:
+        """Forced assignment of a uniform value; returns None."""
+
+    @overload
+    def __eq__(self, values: tmp_symmTensorField) -> None:
+        """Forced assignment from a tmp field; returns None."""
+
+    @overload
+    def __eq__(self, values: ArrayLike) -> None:
+        """
+        Forced assignment from an array of shape (n,) or (n, nComponents); returns None.
+        """
+
+    def __ne__(self, arg: object, /) -> bool: ...
+
+    def __len__(self) -> int: ...
+
+    def size(self) -> int: ...
+
+    def name(self) -> str: ...
+
+    def type(self) -> str: ...
+
+    def fixesValue(self) -> bool: ...
+
+    def coupled(self) -> bool: ...
 
 class tmp_surfaceScalarField:
     def __call__(self) -> surfaceScalarField: ...
@@ -2446,16 +2852,16 @@ class tmp_surfaceScalarField:
     def __sub__(self, arg: dimensionedScalar, /) -> tmp_surfaceScalarField: ...
 
     @overload
-    def __mul__(self, arg: surfaceScalarField, /) -> tmp_surfaceScalarField: ...
-
-    @overload
-    def __mul__(self, arg: tmp_surfaceScalarField, /) -> tmp_surfaceScalarField: ...
-
-    @overload
     def __mul__(self, arg: float, /) -> tmp_surfaceScalarField: ...
 
     @overload
     def __mul__(self, arg: dimensionedScalar, /) -> tmp_surfaceScalarField: ...
+
+    @overload
+    def __mul__(self, arg: surfaceScalarField, /) -> tmp_surfaceScalarField: ...
+
+    @overload
+    def __mul__(self, arg: tmp_surfaceScalarField, /) -> tmp_surfaceScalarField: ...
 
     def __rmul__(self, arg: float, /) -> tmp_surfaceScalarField: ...
 
@@ -2473,7 +2879,7 @@ class tmp_surfaceScalarField:
 
 class surfaceScalarField:
     @overload
-    def __init__(self, arg: surfaceScalarField) -> None: ...
+    def __init__(self, arg: surfaceScalarField, /) -> None: ...
 
     @overload
     def __init__(self, arg: tmp_surfaceScalarField, /) -> None: ...
@@ -2501,7 +2907,7 @@ class surfaceScalarField:
 
     @overload
     @staticmethod
-    def read_field(mesh: fvMesh, name: str, *, default: typing.Callable[[], surfaceScalarField | tmp_surfaceScalarField]) -> surfaceScalarField: ...
+    def read_field(mesh: fvMesh, name: str, *, default: Callable[[], surfaceScalarField | tmp_surfaceScalarField]) -> surfaceScalarField: ...
 
     @staticmethod
     def read_internal_field(mesh: fvMesh, name: str) -> scalarField: ...
@@ -2537,22 +2943,18 @@ class surfaceScalarField:
     def __sub__(self, arg: dimensionedScalar, /) -> tmp_surfaceScalarField: ...
 
     @overload
-    def __mul__(self, arg: surfaceScalarField, /) -> tmp_surfaceScalarField: ...
-
-    @overload
-    def __mul__(self, arg: tmp_surfaceScalarField, /) -> tmp_surfaceScalarField: ...
-
-    @overload
     def __mul__(self, arg: float, /) -> tmp_surfaceScalarField: ...
 
     @overload
     def __mul__(self, arg: dimensionedScalar, /) -> tmp_surfaceScalarField: ...
 
     @overload
-    def __truediv__(self, arg: surfaceScalarField, /) -> tmp_surfaceScalarField: ...
+    def __mul__(self, arg: surfaceScalarField, /) -> tmp_surfaceScalarField: ...
 
     @overload
-    def __truediv__(self, arg: tmp_surfaceScalarField, /) -> tmp_surfaceScalarField: ...
+    def __mul__(self, arg: tmp_surfaceScalarField, /) -> tmp_surfaceScalarField: ...
+
+    def __rmul__(self, arg: float, /) -> tmp_surfaceScalarField: ...
 
     @overload
     def __truediv__(self, arg: float, /) -> tmp_surfaceScalarField: ...
@@ -2560,11 +2962,13 @@ class surfaceScalarField:
     @overload
     def __truediv__(self, arg: dimensionedScalar, /) -> tmp_surfaceScalarField: ...
 
-    def __rmul__(self, arg: float, /) -> tmp_surfaceScalarField: ...
+    @overload
+    def __truediv__(self, arg: surfaceScalarField, /) -> tmp_surfaceScalarField: ...
+
+    @overload
+    def __truediv__(self, arg: tmp_surfaceScalarField, /) -> tmp_surfaceScalarField: ...
 
     def __neg__(self) -> tmp_surfaceScalarField: ...
-
-    def select(self, arg: bool, /) -> Word: ...
 
     @overload
     def assign(self, arg: surfaceScalarField, /) -> None: ...
@@ -2572,17 +2976,40 @@ class surfaceScalarField:
     @overload
     def assign(self, arg: tmp_surfaceScalarField, /) -> None: ...
 
-    @overload
-    def relax(self) -> None: ...
+    @overload  # type: ignore[override]
+    def __eq__(self, other: surfaceScalarField) -> None: ...
 
     @overload
-    def relax(self, arg: float, /) -> None: ...
+    def __eq__(self, other: tmp_surfaceScalarField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of the cells and every patch, fixedValue ones included; returns None.
+        """
+
+    @overload
+    def __eq__(self, value: dimensionedScalar) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of a uniform value to the cells and every patch; returns None.
+        """
+
+    @overload  # type: ignore[override]
+    def __ne__(self, arg: surfaceScalarField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_surfaceScalarField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: dimensionedScalar, /) -> bool: ...
 
     def storePrevIter(self) -> None: ...
 
     def needReference(self) -> bool: ...
+
     def fixesValue(self, patchi: int) -> bool: ...
+
     def dimensions(self) -> dimensionSet: ...
+
+    @staticmethod
+    def uniform(name: str, mesh: fvMesh, value: dimensionedScalar, patchFieldTypes: Sequence[str]) -> surfaceScalarField: ...
 
     def mesh(self) -> fvMesh: ...
 
@@ -2593,6 +3020,67 @@ class surfaceScalarField:
     def timeIndex(self) -> int: ...
 
     def setTimeIndex(self, index: int) -> None: ...
+
+    def select(self, arg: bool, /) -> Word: ...
+
+    @overload
+    def relax(self) -> None: ...
+
+    @overload
+    def relax(self, arg: float, /) -> None: ...
+
+    class Boundary:
+        def __len__(self) -> int: ...
+
+        @overload
+        def __getitem__(self, arg: int, /) -> fvsPatchScalarField: ...
+
+        @overload
+        def __getitem__(self, arg: str, /) -> fvsPatchScalarField: ...
+
+    def boundaryFieldRef(self) -> surfaceScalarField.Boundary:
+        """
+        The patch fields, indexed by patch index or name. field.boundaryFieldRef()[patch] == values sets one patch's values whatever its boundary condition (OpenFOAM's forced assignment).
+        """
+
+class fvsPatchScalarField:
+    """
+    One patch's boundary condition of a geometric field, from field.boundaryFieldRef()[patch]. `pf == values` is OpenFOAM's forced assignment: it sets the patch values whatever the boundary condition, fixedValue included, and returns None. (Assigning field[patch] = values is OpenFOAM's `=`, which a fixedValue patch ignores.)
+    """
+
+    @overload  # type: ignore[override]
+    def __eq__(self, values: scalarField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of one value per patch face (point for a point field); returns None. A point patch without values of its own (zeroGradient, slip, ...) ignores it, as in OpenFOAM.
+        """
+
+    @overload
+    def __eq__(self, value: float) -> None:
+        """Forced assignment of a uniform value; returns None."""
+
+    @overload
+    def __eq__(self, values: tmp_scalarField) -> None:
+        """Forced assignment from a tmp field; returns None."""
+
+    @overload
+    def __eq__(self, values: ArrayLike) -> None:
+        """
+        Forced assignment from an array of shape (n,) or (n, nComponents); returns None.
+        """
+
+    def __ne__(self, arg: object, /) -> bool: ...
+
+    def __len__(self) -> int: ...
+
+    def size(self) -> int: ...
+
+    def name(self) -> str: ...
+
+    def type(self) -> str: ...
+
+    def fixesValue(self) -> bool: ...
+
+    def coupled(self) -> bool: ...
 
 class tmp_surfaceVectorField:
     def __call__(self) -> surfaceVectorField: ...
@@ -2620,16 +3108,16 @@ class tmp_surfaceVectorField:
     def __sub__(self, arg: dimensionedVector, /) -> tmp_surfaceVectorField: ...
 
     @overload
-    def __mul__(self, arg: surfaceScalarField, /) -> tmp_surfaceVectorField: ...
-
-    @overload
-    def __mul__(self, arg: tmp_surfaceScalarField, /) -> tmp_surfaceVectorField: ...
-
-    @overload
     def __mul__(self, arg: float, /) -> tmp_surfaceVectorField: ...
 
     @overload
     def __mul__(self, arg: dimensionedScalar, /) -> tmp_surfaceVectorField: ...
+
+    @overload
+    def __mul__(self, arg: surfaceScalarField, /) -> tmp_surfaceVectorField: ...
+
+    @overload
+    def __mul__(self, arg: tmp_surfaceScalarField, /) -> tmp_surfaceVectorField: ...
 
     def __rmul__(self, arg: float, /) -> tmp_surfaceVectorField: ...
 
@@ -2637,7 +3125,7 @@ class tmp_surfaceVectorField:
 
 class surfaceVectorField:
     @overload
-    def __init__(self, arg: surfaceVectorField) -> None: ...
+    def __init__(self, arg: surfaceVectorField, /) -> None: ...
 
     @overload
     def __init__(self, arg: tmp_surfaceVectorField, /) -> None: ...
@@ -2665,7 +3153,7 @@ class surfaceVectorField:
 
     @overload
     @staticmethod
-    def read_field(mesh: fvMesh, name: str, *, default: typing.Callable[[], surfaceVectorField | tmp_surfaceVectorField]) -> surfaceVectorField: ...
+    def read_field(mesh: fvMesh, name: str, *, default: Callable[[], surfaceVectorField | tmp_surfaceVectorField]) -> surfaceVectorField: ...
 
     @staticmethod
     def read_internal_field(mesh: fvMesh, name: str) -> vectorField: ...
@@ -2701,22 +3189,18 @@ class surfaceVectorField:
     def __sub__(self, arg: dimensionedVector, /) -> tmp_surfaceVectorField: ...
 
     @overload
-    def __mul__(self, arg: surfaceScalarField, /) -> tmp_surfaceVectorField: ...
-
-    @overload
-    def __mul__(self, arg: tmp_surfaceScalarField, /) -> tmp_surfaceVectorField: ...
-
-    @overload
     def __mul__(self, arg: float, /) -> tmp_surfaceVectorField: ...
 
     @overload
     def __mul__(self, arg: dimensionedScalar, /) -> tmp_surfaceVectorField: ...
 
     @overload
-    def __truediv__(self, arg: surfaceScalarField, /) -> tmp_surfaceVectorField: ...
+    def __mul__(self, arg: surfaceScalarField, /) -> tmp_surfaceVectorField: ...
 
     @overload
-    def __truediv__(self, arg: tmp_surfaceScalarField, /) -> tmp_surfaceVectorField: ...
+    def __mul__(self, arg: tmp_surfaceScalarField, /) -> tmp_surfaceVectorField: ...
+
+    def __rmul__(self, arg: float, /) -> tmp_surfaceVectorField: ...
 
     @overload
     def __truediv__(self, arg: float, /) -> tmp_surfaceVectorField: ...
@@ -2724,11 +3208,13 @@ class surfaceVectorField:
     @overload
     def __truediv__(self, arg: dimensionedScalar, /) -> tmp_surfaceVectorField: ...
 
-    def __rmul__(self, arg: float, /) -> tmp_surfaceVectorField: ...
+    @overload
+    def __truediv__(self, arg: surfaceScalarField, /) -> tmp_surfaceVectorField: ...
+
+    @overload
+    def __truediv__(self, arg: tmp_surfaceScalarField, /) -> tmp_surfaceVectorField: ...
 
     def __neg__(self) -> tmp_surfaceVectorField: ...
-
-    def select(self, arg: bool, /) -> Word: ...
 
     @overload
     def assign(self, arg: surfaceVectorField, /) -> None: ...
@@ -2736,17 +3222,40 @@ class surfaceVectorField:
     @overload
     def assign(self, arg: tmp_surfaceVectorField, /) -> None: ...
 
-    @overload
-    def relax(self) -> None: ...
+    @overload  # type: ignore[override]
+    def __eq__(self, other: surfaceVectorField) -> None: ...
 
     @overload
-    def relax(self, arg: float, /) -> None: ...
+    def __eq__(self, other: tmp_surfaceVectorField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of the cells and every patch, fixedValue ones included; returns None.
+        """
+
+    @overload
+    def __eq__(self, value: dimensionedVector) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of a uniform value to the cells and every patch; returns None.
+        """
+
+    @overload  # type: ignore[override]
+    def __ne__(self, arg: surfaceVectorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_surfaceVectorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: dimensionedVector, /) -> bool: ...
 
     def storePrevIter(self) -> None: ...
 
     def needReference(self) -> bool: ...
+
     def fixesValue(self, patchi: int) -> bool: ...
+
     def dimensions(self) -> dimensionSet: ...
+
+    @staticmethod
+    def uniform(name: str, mesh: fvMesh, value: dimensionedVector, patchFieldTypes: Sequence[str]) -> surfaceVectorField: ...
 
     def mesh(self) -> fvMesh: ...
 
@@ -2758,11 +3267,72 @@ class surfaceVectorField:
 
     def setTimeIndex(self, index: int) -> None: ...
 
+    def select(self, arg: bool, /) -> Word: ...
+
+    @overload
+    def relax(self) -> None: ...
+
+    @overload
+    def relax(self, arg: float, /) -> None: ...
+
+    class Boundary:
+        def __len__(self) -> int: ...
+
+        @overload
+        def __getitem__(self, arg: int, /) -> fvsPatchVectorField: ...
+
+        @overload
+        def __getitem__(self, arg: str, /) -> fvsPatchVectorField: ...
+
+    def boundaryFieldRef(self) -> surfaceVectorField.Boundary:
+        """
+        The patch fields, indexed by patch index or name. field.boundaryFieldRef()[patch] == values sets one patch's values whatever its boundary condition (OpenFOAM's forced assignment).
+        """
+
     @overload
     def __and__(self, arg: surfaceVectorField, /) -> tmp_surfaceScalarField: ...
 
     @overload
     def __and__(self, arg: tmp_surfaceVectorField, /) -> tmp_surfaceScalarField: ...
+
+class fvsPatchVectorField:
+    """
+    One patch's boundary condition of a geometric field, from field.boundaryFieldRef()[patch]. `pf == values` is OpenFOAM's forced assignment: it sets the patch values whatever the boundary condition, fixedValue included, and returns None. (Assigning field[patch] = values is OpenFOAM's `=`, which a fixedValue patch ignores.)
+    """
+
+    @overload  # type: ignore[override]
+    def __eq__(self, values: vectorField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of one value per patch face (point for a point field); returns None. A point patch without values of its own (zeroGradient, slip, ...) ignores it, as in OpenFOAM.
+        """
+
+    @overload
+    def __eq__(self, value: vector) -> None:
+        """Forced assignment of a uniform value; returns None."""
+
+    @overload
+    def __eq__(self, values: tmp_vectorField) -> None:
+        """Forced assignment from a tmp field; returns None."""
+
+    @overload
+    def __eq__(self, values: ArrayLike) -> None:
+        """
+        Forced assignment from an array of shape (n,) or (n, nComponents); returns None.
+        """
+
+    def __ne__(self, arg: object, /) -> bool: ...
+
+    def __len__(self) -> int: ...
+
+    def size(self) -> int: ...
+
+    def name(self) -> str: ...
+
+    def type(self) -> str: ...
+
+    def fixesValue(self) -> bool: ...
+
+    def coupled(self) -> bool: ...
 
 class tmp_surfaceTensorField:
     def __call__(self) -> surfaceTensorField: ...
@@ -2790,16 +3360,16 @@ class tmp_surfaceTensorField:
     def __sub__(self, arg: dimensionedTensor, /) -> tmp_surfaceTensorField: ...
 
     @overload
-    def __mul__(self, arg: surfaceScalarField, /) -> tmp_surfaceTensorField: ...
-
-    @overload
-    def __mul__(self, arg: tmp_surfaceScalarField, /) -> tmp_surfaceTensorField: ...
-
-    @overload
     def __mul__(self, arg: float, /) -> tmp_surfaceTensorField: ...
 
     @overload
     def __mul__(self, arg: dimensionedScalar, /) -> tmp_surfaceTensorField: ...
+
+    @overload
+    def __mul__(self, arg: surfaceScalarField, /) -> tmp_surfaceTensorField: ...
+
+    @overload
+    def __mul__(self, arg: tmp_surfaceScalarField, /) -> tmp_surfaceTensorField: ...
 
     def __rmul__(self, arg: float, /) -> tmp_surfaceTensorField: ...
 
@@ -2807,7 +3377,7 @@ class tmp_surfaceTensorField:
 
 class surfaceTensorField:
     @overload
-    def __init__(self, arg: surfaceTensorField) -> None: ...
+    def __init__(self, arg: surfaceTensorField, /) -> None: ...
 
     @overload
     def __init__(self, arg: tmp_surfaceTensorField, /) -> None: ...
@@ -2835,7 +3405,7 @@ class surfaceTensorField:
 
     @overload
     @staticmethod
-    def read_field(mesh: fvMesh, name: str, *, default: typing.Callable[[], surfaceTensorField | tmp_surfaceTensorField]) -> surfaceTensorField: ...
+    def read_field(mesh: fvMesh, name: str, *, default: Callable[[], surfaceTensorField | tmp_surfaceTensorField]) -> surfaceTensorField: ...
 
     @staticmethod
     def read_internal_field(mesh: fvMesh, name: str) -> tensorField: ...
@@ -2871,22 +3441,18 @@ class surfaceTensorField:
     def __sub__(self, arg: dimensionedTensor, /) -> tmp_surfaceTensorField: ...
 
     @overload
-    def __mul__(self, arg: surfaceScalarField, /) -> tmp_surfaceTensorField: ...
-
-    @overload
-    def __mul__(self, arg: tmp_surfaceScalarField, /) -> tmp_surfaceTensorField: ...
-
-    @overload
     def __mul__(self, arg: float, /) -> tmp_surfaceTensorField: ...
 
     @overload
     def __mul__(self, arg: dimensionedScalar, /) -> tmp_surfaceTensorField: ...
 
     @overload
-    def __truediv__(self, arg: surfaceScalarField, /) -> tmp_surfaceTensorField: ...
+    def __mul__(self, arg: surfaceScalarField, /) -> tmp_surfaceTensorField: ...
 
     @overload
-    def __truediv__(self, arg: tmp_surfaceScalarField, /) -> tmp_surfaceTensorField: ...
+    def __mul__(self, arg: tmp_surfaceScalarField, /) -> tmp_surfaceTensorField: ...
+
+    def __rmul__(self, arg: float, /) -> tmp_surfaceTensorField: ...
 
     @overload
     def __truediv__(self, arg: float, /) -> tmp_surfaceTensorField: ...
@@ -2894,11 +3460,13 @@ class surfaceTensorField:
     @overload
     def __truediv__(self, arg: dimensionedScalar, /) -> tmp_surfaceTensorField: ...
 
-    def __rmul__(self, arg: float, /) -> tmp_surfaceTensorField: ...
+    @overload
+    def __truediv__(self, arg: surfaceScalarField, /) -> tmp_surfaceTensorField: ...
+
+    @overload
+    def __truediv__(self, arg: tmp_surfaceScalarField, /) -> tmp_surfaceTensorField: ...
 
     def __neg__(self) -> tmp_surfaceTensorField: ...
-
-    def select(self, arg: bool, /) -> Word: ...
 
     @overload
     def assign(self, arg: surfaceTensorField, /) -> None: ...
@@ -2906,17 +3474,40 @@ class surfaceTensorField:
     @overload
     def assign(self, arg: tmp_surfaceTensorField, /) -> None: ...
 
-    @overload
-    def relax(self) -> None: ...
+    @overload  # type: ignore[override]
+    def __eq__(self, other: surfaceTensorField) -> None: ...
 
     @overload
-    def relax(self, arg: float, /) -> None: ...
+    def __eq__(self, other: tmp_surfaceTensorField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of the cells and every patch, fixedValue ones included; returns None.
+        """
+
+    @overload
+    def __eq__(self, value: dimensionedTensor) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of a uniform value to the cells and every patch; returns None.
+        """
+
+    @overload  # type: ignore[override]
+    def __ne__(self, arg: surfaceTensorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_surfaceTensorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: dimensionedTensor, /) -> bool: ...
 
     def storePrevIter(self) -> None: ...
 
     def needReference(self) -> bool: ...
+
     def fixesValue(self, patchi: int) -> bool: ...
+
     def dimensions(self) -> dimensionSet: ...
+
+    @staticmethod
+    def uniform(name: str, mesh: fvMesh, value: dimensionedTensor, patchFieldTypes: Sequence[str]) -> surfaceTensorField: ...
 
     def mesh(self) -> fvMesh: ...
 
@@ -2927,6 +3518,67 @@ class surfaceTensorField:
     def timeIndex(self) -> int: ...
 
     def setTimeIndex(self, index: int) -> None: ...
+
+    def select(self, arg: bool, /) -> Word: ...
+
+    @overload
+    def relax(self) -> None: ...
+
+    @overload
+    def relax(self, arg: float, /) -> None: ...
+
+    class Boundary:
+        def __len__(self) -> int: ...
+
+        @overload
+        def __getitem__(self, arg: int, /) -> fvsPatchTensorField: ...
+
+        @overload
+        def __getitem__(self, arg: str, /) -> fvsPatchTensorField: ...
+
+    def boundaryFieldRef(self) -> surfaceTensorField.Boundary:
+        """
+        The patch fields, indexed by patch index or name. field.boundaryFieldRef()[patch] == values sets one patch's values whatever its boundary condition (OpenFOAM's forced assignment).
+        """
+
+class fvsPatchTensorField:
+    """
+    One patch's boundary condition of a geometric field, from field.boundaryFieldRef()[patch]. `pf == values` is OpenFOAM's forced assignment: it sets the patch values whatever the boundary condition, fixedValue included, and returns None. (Assigning field[patch] = values is OpenFOAM's `=`, which a fixedValue patch ignores.)
+    """
+
+    @overload  # type: ignore[override]
+    def __eq__(self, values: tensorField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of one value per patch face (point for a point field); returns None. A point patch without values of its own (zeroGradient, slip, ...) ignores it, as in OpenFOAM.
+        """
+
+    @overload
+    def __eq__(self, value: tensor) -> None:
+        """Forced assignment of a uniform value; returns None."""
+
+    @overload
+    def __eq__(self, values: tmp_tensorField) -> None:
+        """Forced assignment from a tmp field; returns None."""
+
+    @overload
+    def __eq__(self, values: ArrayLike) -> None:
+        """
+        Forced assignment from an array of shape (n,) or (n, nComponents); returns None.
+        """
+
+    def __ne__(self, arg: object, /) -> bool: ...
+
+    def __len__(self) -> int: ...
+
+    def size(self) -> int: ...
+
+    def name(self) -> str: ...
+
+    def type(self) -> str: ...
+
+    def fixesValue(self) -> bool: ...
+
+    def coupled(self) -> bool: ...
 
 class tmp_surfaceSymmTensorField:
     def __call__(self) -> surfaceSymmTensorField: ...
@@ -2954,16 +3606,16 @@ class tmp_surfaceSymmTensorField:
     def __sub__(self, arg: dimensionedSymmTensor, /) -> tmp_surfaceSymmTensorField: ...
 
     @overload
-    def __mul__(self, arg: surfaceScalarField, /) -> tmp_surfaceSymmTensorField: ...
-
-    @overload
-    def __mul__(self, arg: tmp_surfaceScalarField, /) -> tmp_surfaceSymmTensorField: ...
-
-    @overload
     def __mul__(self, arg: float, /) -> tmp_surfaceSymmTensorField: ...
 
     @overload
     def __mul__(self, arg: dimensionedScalar, /) -> tmp_surfaceSymmTensorField: ...
+
+    @overload
+    def __mul__(self, arg: surfaceScalarField, /) -> tmp_surfaceSymmTensorField: ...
+
+    @overload
+    def __mul__(self, arg: tmp_surfaceScalarField, /) -> tmp_surfaceSymmTensorField: ...
 
     def __rmul__(self, arg: float, /) -> tmp_surfaceSymmTensorField: ...
 
@@ -2971,7 +3623,7 @@ class tmp_surfaceSymmTensorField:
 
 class surfaceSymmTensorField:
     @overload
-    def __init__(self, arg: surfaceSymmTensorField) -> None: ...
+    def __init__(self, arg: surfaceSymmTensorField, /) -> None: ...
 
     @overload
     def __init__(self, arg: tmp_surfaceSymmTensorField, /) -> None: ...
@@ -2999,7 +3651,7 @@ class surfaceSymmTensorField:
 
     @overload
     @staticmethod
-    def read_field(mesh: fvMesh, name: str, *, default: typing.Callable[[], surfaceSymmTensorField | tmp_surfaceSymmTensorField]) -> surfaceSymmTensorField: ...
+    def read_field(mesh: fvMesh, name: str, *, default: Callable[[], surfaceSymmTensorField | tmp_surfaceSymmTensorField]) -> surfaceSymmTensorField: ...
 
     @staticmethod
     def read_internal_field(mesh: fvMesh, name: str) -> symmTensorField: ...
@@ -3035,22 +3687,18 @@ class surfaceSymmTensorField:
     def __sub__(self, arg: dimensionedSymmTensor, /) -> tmp_surfaceSymmTensorField: ...
 
     @overload
-    def __mul__(self, arg: surfaceScalarField, /) -> tmp_surfaceSymmTensorField: ...
-
-    @overload
-    def __mul__(self, arg: tmp_surfaceScalarField, /) -> tmp_surfaceSymmTensorField: ...
-
-    @overload
     def __mul__(self, arg: float, /) -> tmp_surfaceSymmTensorField: ...
 
     @overload
     def __mul__(self, arg: dimensionedScalar, /) -> tmp_surfaceSymmTensorField: ...
 
     @overload
-    def __truediv__(self, arg: surfaceScalarField, /) -> tmp_surfaceSymmTensorField: ...
+    def __mul__(self, arg: surfaceScalarField, /) -> tmp_surfaceSymmTensorField: ...
 
     @overload
-    def __truediv__(self, arg: tmp_surfaceScalarField, /) -> tmp_surfaceSymmTensorField: ...
+    def __mul__(self, arg: tmp_surfaceScalarField, /) -> tmp_surfaceSymmTensorField: ...
+
+    def __rmul__(self, arg: float, /) -> tmp_surfaceSymmTensorField: ...
 
     @overload
     def __truediv__(self, arg: float, /) -> tmp_surfaceSymmTensorField: ...
@@ -3058,11 +3706,13 @@ class surfaceSymmTensorField:
     @overload
     def __truediv__(self, arg: dimensionedScalar, /) -> tmp_surfaceSymmTensorField: ...
 
-    def __rmul__(self, arg: float, /) -> tmp_surfaceSymmTensorField: ...
+    @overload
+    def __truediv__(self, arg: surfaceScalarField, /) -> tmp_surfaceSymmTensorField: ...
+
+    @overload
+    def __truediv__(self, arg: tmp_surfaceScalarField, /) -> tmp_surfaceSymmTensorField: ...
 
     def __neg__(self) -> tmp_surfaceSymmTensorField: ...
-
-    def select(self, arg: bool, /) -> Word: ...
 
     @overload
     def assign(self, arg: surfaceSymmTensorField, /) -> None: ...
@@ -3070,17 +3720,40 @@ class surfaceSymmTensorField:
     @overload
     def assign(self, arg: tmp_surfaceSymmTensorField, /) -> None: ...
 
-    @overload
-    def relax(self) -> None: ...
+    @overload  # type: ignore[override]
+    def __eq__(self, other: surfaceSymmTensorField) -> None: ...
 
     @overload
-    def relax(self, arg: float, /) -> None: ...
+    def __eq__(self, other: tmp_surfaceSymmTensorField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of the cells and every patch, fixedValue ones included; returns None.
+        """
+
+    @overload
+    def __eq__(self, value: dimensionedSymmTensor) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of a uniform value to the cells and every patch; returns None.
+        """
+
+    @overload  # type: ignore[override]
+    def __ne__(self, arg: surfaceSymmTensorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_surfaceSymmTensorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: dimensionedSymmTensor, /) -> bool: ...
 
     def storePrevIter(self) -> None: ...
 
     def needReference(self) -> bool: ...
+
     def fixesValue(self, patchi: int) -> bool: ...
+
     def dimensions(self) -> dimensionSet: ...
+
+    @staticmethod
+    def uniform(name: str, mesh: fvMesh, value: dimensionedSymmTensor, patchFieldTypes: Sequence[str]) -> surfaceSymmTensorField: ...
 
     def mesh(self) -> fvMesh: ...
 
@@ -3091,6 +3764,524 @@ class surfaceSymmTensorField:
     def timeIndex(self) -> int: ...
 
     def setTimeIndex(self, index: int) -> None: ...
+
+    def select(self, arg: bool, /) -> Word: ...
+
+    @overload
+    def relax(self) -> None: ...
+
+    @overload
+    def relax(self, arg: float, /) -> None: ...
+
+    class Boundary:
+        def __len__(self) -> int: ...
+
+        @overload
+        def __getitem__(self, arg: int, /) -> fvsPatchSymmTensorField: ...
+
+        @overload
+        def __getitem__(self, arg: str, /) -> fvsPatchSymmTensorField: ...
+
+    def boundaryFieldRef(self) -> surfaceSymmTensorField.Boundary:
+        """
+        The patch fields, indexed by patch index or name. field.boundaryFieldRef()[patch] == values sets one patch's values whatever its boundary condition (OpenFOAM's forced assignment).
+        """
+
+class fvsPatchSymmTensorField:
+    """
+    One patch's boundary condition of a geometric field, from field.boundaryFieldRef()[patch]. `pf == values` is OpenFOAM's forced assignment: it sets the patch values whatever the boundary condition, fixedValue included, and returns None. (Assigning field[patch] = values is OpenFOAM's `=`, which a fixedValue patch ignores.)
+    """
+
+    @overload  # type: ignore[override]
+    def __eq__(self, values: symmTensorField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of one value per patch face (point for a point field); returns None. A point patch without values of its own (zeroGradient, slip, ...) ignores it, as in OpenFOAM.
+        """
+
+    @overload
+    def __eq__(self, value: symmTensor) -> None:
+        """Forced assignment of a uniform value; returns None."""
+
+    @overload
+    def __eq__(self, values: tmp_symmTensorField) -> None:
+        """Forced assignment from a tmp field; returns None."""
+
+    @overload
+    def __eq__(self, values: ArrayLike) -> None:
+        """
+        Forced assignment from an array of shape (n,) or (n, nComponents); returns None.
+        """
+
+    def __ne__(self, arg: object, /) -> bool: ...
+
+    def __len__(self) -> int: ...
+
+    def size(self) -> int: ...
+
+    def name(self) -> str: ...
+
+    def type(self) -> str: ...
+
+    def fixesValue(self) -> bool: ...
+
+    def coupled(self) -> bool: ...
+
+class pointMesh:
+    @staticmethod
+    def New(mesh: fvMesh) -> pointMesh:
+        """The mesh's pointMesh, built and registered on first use"""
+
+    def size(self) -> int:
+        """Number of points"""
+
+    def __call__(self) -> polyMesh:
+        """The underlying polyMesh"""
+
+class tmp_pointScalarField:
+    def __call__(self) -> pointScalarField: ...
+
+    def ref(self) -> pointScalarField: ...
+
+    def __neg__(self) -> tmp_pointScalarField: ...
+
+    @overload
+    def __add__(self, arg: pointScalarField, /) -> tmp_pointScalarField: ...
+
+    @overload
+    def __add__(self, arg: tmp_pointScalarField, /) -> tmp_pointScalarField: ...
+
+    @overload
+    def __sub__(self, arg: pointScalarField, /) -> tmp_pointScalarField: ...
+
+    @overload
+    def __sub__(self, arg: tmp_pointScalarField, /) -> tmp_pointScalarField: ...
+
+    @overload
+    def __mul__(self, arg: float, /) -> tmp_pointScalarField: ...
+
+    @overload
+    def __mul__(self, arg: dimensionedScalar, /) -> tmp_pointScalarField: ...
+
+    def __rmul__(self, arg: float, /) -> tmp_pointScalarField: ...
+
+    def __truediv__(self, arg: dimensionedScalar, /) -> tmp_pointScalarField: ...
+
+class pointScalarField:
+    @overload
+    def __init__(self, arg: pointScalarField, /) -> None: ...
+
+    @overload
+    def __init__(self, arg: tmp_pointScalarField, /) -> None: ...
+
+    @overload
+    def __init__(self, arg0: Word, arg1: tmp_pointScalarField, /) -> None: ...
+
+    def correctBoundaryConditions(self) -> None: ...
+
+    @overload
+    @staticmethod
+    def read_field(mesh: fvMesh, name: str) -> pointScalarField: ...
+
+    @overload
+    @staticmethod
+    def read_field(mesh: fvMesh, name: str, register: bool) -> pointScalarField: ...
+
+    @overload
+    @staticmethod
+    def read_field(mesh: fvMesh, name: str, *, default: pointScalarField) -> pointScalarField: ...
+
+    @overload
+    @staticmethod
+    def read_field(mesh: fvMesh, name: str, *, default: tmp_pointScalarField) -> pointScalarField: ...
+
+    @overload
+    @staticmethod
+    def read_field(mesh: fvMesh, name: str, *, default: Callable[[], pointScalarField | tmp_pointScalarField]) -> pointScalarField: ...
+
+    @staticmethod
+    def read_internal_field(mesh: fvMesh, name: str) -> scalarField: ...
+
+    @staticmethod
+    def from_registry(arg0: fvMesh, arg1: str, /) -> pointScalarField: ...
+
+    @staticmethod
+    def list_objects(arg: fvMesh, /) -> wordList: ...
+
+    def internalField(self) -> scalarField: ...
+
+    def __getitem__(self, arg: str, /) -> scalarField: ...
+
+    def __setitem__(self, arg0: str, arg1: scalarField, /) -> None: ...
+
+    @overload
+    def __add__(self, arg: pointScalarField, /) -> tmp_pointScalarField: ...
+
+    @overload
+    def __add__(self, arg: tmp_pointScalarField, /) -> tmp_pointScalarField: ...
+
+    @overload
+    def __sub__(self, arg: pointScalarField, /) -> tmp_pointScalarField: ...
+
+    @overload
+    def __sub__(self, arg: tmp_pointScalarField, /) -> tmp_pointScalarField: ...
+
+    @overload
+    def __mul__(self, arg: float, /) -> tmp_pointScalarField: ...
+
+    @overload
+    def __mul__(self, arg: dimensionedScalar, /) -> tmp_pointScalarField: ...
+
+    def __rmul__(self, arg: float, /) -> tmp_pointScalarField: ...
+
+    @overload
+    def __truediv__(self, arg: float, /) -> tmp_pointScalarField: ...
+
+    @overload
+    def __truediv__(self, arg: dimensionedScalar, /) -> tmp_pointScalarField: ...
+
+    def __neg__(self) -> tmp_pointScalarField: ...
+
+    @overload
+    def assign(self, arg: pointScalarField, /) -> None: ...
+
+    @overload
+    def assign(self, arg: tmp_pointScalarField, /) -> None: ...
+
+    @overload  # type: ignore[override]
+    def __eq__(self, other: pointScalarField) -> None: ...
+
+    @overload
+    def __eq__(self, other: tmp_pointScalarField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of the cells and every patch, fixedValue ones included; returns None.
+        """
+
+    @overload
+    def __eq__(self, value: dimensionedScalar) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of a uniform value to the cells and every patch; returns None.
+        """
+
+    @overload  # type: ignore[override]
+    def __ne__(self, arg: pointScalarField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_pointScalarField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: dimensionedScalar, /) -> bool: ...
+
+    def storePrevIter(self) -> None: ...
+
+    def needReference(self) -> bool: ...
+
+    def fixesValue(self, patchi: int) -> bool: ...
+
+    def dimensions(self) -> dimensionSet: ...
+
+    @staticmethod
+    def uniform(name: str, mesh: pointMesh, value: dimensionedScalar, patchFieldTypes: Sequence[str]) -> pointScalarField: ...
+
+    def mesh(self) -> pointMesh: ...
+
+    def name(self) -> str: ...
+
+    def oldTime(self) -> pointScalarField: ...
+
+    def timeIndex(self) -> int: ...
+
+    def setTimeIndex(self, index: int) -> None: ...
+
+    class Boundary:
+        def __len__(self) -> int: ...
+
+        @overload
+        def __getitem__(self, arg: int, /) -> pointPatchScalarField: ...
+
+        @overload
+        def __getitem__(self, arg: str, /) -> pointPatchScalarField: ...
+
+    def boundaryFieldRef(self) -> pointScalarField.Boundary:
+        """
+        The patch fields, indexed by patch index or name. field.boundaryFieldRef()[patch] == values sets one patch's values whatever its boundary condition (OpenFOAM's forced assignment).
+        """
+
+class pointPatchScalarField:
+    """
+    One patch's boundary condition of a geometric field, from field.boundaryFieldRef()[patch]. `pf == values` is OpenFOAM's forced assignment: it sets the patch values whatever the boundary condition, fixedValue included, and returns None. (Assigning field[patch] = values is OpenFOAM's `=`, which a fixedValue patch ignores.)
+    """
+
+    @overload  # type: ignore[override]
+    def __eq__(self, values: scalarField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of one value per patch face (point for a point field); returns None. A point patch without values of its own (zeroGradient, slip, ...) ignores it, as in OpenFOAM.
+        """
+
+    @overload
+    def __eq__(self, value: float) -> None:
+        """Forced assignment of a uniform value; returns None."""
+
+    @overload
+    def __eq__(self, values: tmp_scalarField) -> None:
+        """Forced assignment from a tmp field; returns None."""
+
+    @overload
+    def __eq__(self, values: ArrayLike) -> None:
+        """
+        Forced assignment from an array of shape (n,) or (n, nComponents); returns None.
+        """
+
+    def __ne__(self, arg: object, /) -> bool: ...
+
+    def __len__(self) -> int: ...
+
+    def size(self) -> int: ...
+
+    def name(self) -> str: ...
+
+    def type(self) -> str: ...
+
+    def fixesValue(self) -> bool: ...
+
+    def coupled(self) -> bool: ...
+
+class tmp_pointVectorField:
+    def __call__(self) -> pointVectorField: ...
+
+    def ref(self) -> pointVectorField: ...
+
+    def __neg__(self) -> tmp_pointVectorField: ...
+
+    @overload
+    def __add__(self, arg: pointVectorField, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __add__(self, arg: tmp_pointVectorField, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __add__(self, arg: dimensionedVector, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __sub__(self, arg: pointVectorField, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __sub__(self, arg: tmp_pointVectorField, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __sub__(self, arg: dimensionedVector, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __mul__(self, arg: float, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __mul__(self, arg: dimensionedScalar, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __mul__(self, arg: pointScalarField, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __mul__(self, arg: tmp_pointScalarField, /) -> tmp_pointVectorField: ...
+
+    def __rmul__(self, arg: float, /) -> tmp_pointVectorField: ...
+
+    def __truediv__(self, arg: dimensionedScalar, /) -> tmp_pointVectorField: ...
+
+class pointVectorField:
+    @overload
+    def __init__(self, arg: pointVectorField, /) -> None: ...
+
+    @overload
+    def __init__(self, arg: tmp_pointVectorField, /) -> None: ...
+
+    @overload
+    def __init__(self, arg0: Word, arg1: tmp_pointVectorField, /) -> None: ...
+
+    def correctBoundaryConditions(self) -> None: ...
+
+    @overload
+    @staticmethod
+    def read_field(mesh: fvMesh, name: str) -> pointVectorField: ...
+
+    @overload
+    @staticmethod
+    def read_field(mesh: fvMesh, name: str, register: bool) -> pointVectorField: ...
+
+    @overload
+    @staticmethod
+    def read_field(mesh: fvMesh, name: str, *, default: pointVectorField) -> pointVectorField: ...
+
+    @overload
+    @staticmethod
+    def read_field(mesh: fvMesh, name: str, *, default: tmp_pointVectorField) -> pointVectorField: ...
+
+    @overload
+    @staticmethod
+    def read_field(mesh: fvMesh, name: str, *, default: Callable[[], pointVectorField | tmp_pointVectorField]) -> pointVectorField: ...
+
+    @staticmethod
+    def read_internal_field(mesh: fvMesh, name: str) -> vectorField: ...
+
+    @staticmethod
+    def from_registry(arg0: fvMesh, arg1: str, /) -> pointVectorField: ...
+
+    @staticmethod
+    def list_objects(arg: fvMesh, /) -> wordList: ...
+
+    def internalField(self) -> vectorField: ...
+
+    def __getitem__(self, arg: str, /) -> vectorField: ...
+
+    def __setitem__(self, arg0: str, arg1: vectorField, /) -> None: ...
+
+    @overload
+    def __add__(self, arg: pointVectorField, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __add__(self, arg: tmp_pointVectorField, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __add__(self, arg: dimensionedVector, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __sub__(self, arg: pointVectorField, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __sub__(self, arg: tmp_pointVectorField, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __sub__(self, arg: dimensionedVector, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __mul__(self, arg: float, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __mul__(self, arg: dimensionedScalar, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __mul__(self, arg: pointScalarField, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __mul__(self, arg: tmp_pointScalarField, /) -> tmp_pointVectorField: ...
+
+    def __rmul__(self, arg: float, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __truediv__(self, arg: float, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __truediv__(self, arg: dimensionedScalar, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __truediv__(self, arg: pointScalarField, /) -> tmp_pointVectorField: ...
+
+    @overload
+    def __truediv__(self, arg: tmp_pointScalarField, /) -> tmp_pointVectorField: ...
+
+    def __neg__(self) -> tmp_pointVectorField: ...
+
+    @overload
+    def assign(self, arg: pointVectorField, /) -> None: ...
+
+    @overload
+    def assign(self, arg: tmp_pointVectorField, /) -> None: ...
+
+    @overload  # type: ignore[override]
+    def __eq__(self, other: pointVectorField) -> None: ...
+
+    @overload
+    def __eq__(self, other: tmp_pointVectorField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of the cells and every patch, fixedValue ones included; returns None.
+        """
+
+    @overload
+    def __eq__(self, value: dimensionedVector) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of a uniform value to the cells and every patch; returns None.
+        """
+
+    @overload  # type: ignore[override]
+    def __ne__(self, arg: pointVectorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_pointVectorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: dimensionedVector, /) -> bool: ...
+
+    def storePrevIter(self) -> None: ...
+
+    def needReference(self) -> bool: ...
+
+    def fixesValue(self, patchi: int) -> bool: ...
+
+    def dimensions(self) -> dimensionSet: ...
+
+    @staticmethod
+    def uniform(name: str, mesh: pointMesh, value: dimensionedVector, patchFieldTypes: Sequence[str]) -> pointVectorField: ...
+
+    def mesh(self) -> pointMesh: ...
+
+    def name(self) -> str: ...
+
+    def oldTime(self) -> pointVectorField: ...
+
+    def timeIndex(self) -> int: ...
+
+    def setTimeIndex(self, index: int) -> None: ...
+
+    class Boundary:
+        def __len__(self) -> int: ...
+
+        @overload
+        def __getitem__(self, arg: int, /) -> pointPatchVectorField: ...
+
+        @overload
+        def __getitem__(self, arg: str, /) -> pointPatchVectorField: ...
+
+    def boundaryFieldRef(self) -> pointVectorField.Boundary:
+        """
+        The patch fields, indexed by patch index or name. field.boundaryFieldRef()[patch] == values sets one patch's values whatever its boundary condition (OpenFOAM's forced assignment).
+        """
+
+class pointPatchVectorField:
+    """
+    One patch's boundary condition of a geometric field, from field.boundaryFieldRef()[patch]. `pf == values` is OpenFOAM's forced assignment: it sets the patch values whatever the boundary condition, fixedValue included, and returns None. (Assigning field[patch] = values is OpenFOAM's `=`, which a fixedValue patch ignores.)
+    """
+
+    @overload  # type: ignore[override]
+    def __eq__(self, values: vectorField) -> None:
+        """
+        Forced assignment (OpenFOAM's ==) of one value per patch face (point for a point field); returns None. A point patch without values of its own (zeroGradient, slip, ...) ignores it, as in OpenFOAM.
+        """
+
+    @overload
+    def __eq__(self, value: vector) -> None:
+        """Forced assignment of a uniform value; returns None."""
+
+    @overload
+    def __eq__(self, values: tmp_vectorField) -> None:
+        """Forced assignment from a tmp field; returns None."""
+
+    @overload
+    def __eq__(self, values: ArrayLike) -> None:
+        """
+        Forced assignment from an array of shape (n,) or (n, nComponents); returns None.
+        """
+
+    def __ne__(self, arg: object, /) -> bool: ...
+
+    def __len__(self) -> int: ...
+
+    def size(self) -> int: ...
+
+    def name(self) -> str: ...
+
+    def type(self) -> str: ...
+
+    def fixesValue(self) -> bool: ...
+
+    def coupled(self) -> bool: ...
 
 @overload
 def pos0(arg: volScalarField, /) -> tmp_volScalarField: ...
@@ -3212,9 +4403,42 @@ class tmp_fvScalarMatrix:
     @overload
     def __sub__(self, arg: tmp_volScalarField, /) -> tmp_fvScalarMatrix: ...
 
+    @overload  # type: ignore[override]
+    def __eq__(self, other: fvScalarMatrix) -> tmp_fvScalarMatrix: ...
+
+    @overload
+    def __eq__(self, other: tmp_fvScalarMatrix) -> tmp_fvScalarMatrix: ...
+
+    @overload
+    def __eq__(self, other: volScalarField) -> tmp_fvScalarMatrix: ...
+
+    @overload
+    def __eq__(self, other: tmp_volScalarField) -> tmp_fvScalarMatrix: ...
+
+    @overload
+    def __eq__(self, other: dimensionedScalar) -> tmp_fvScalarMatrix:
+        """
+        Equation operator (OpenFOAM's ==): the matrix of lhs - rhs, the rhs moved into the source; returns a new tmp matrix.
+        """
+
+    @overload  # type: ignore[override]
+    def __ne__(self, arg: fvScalarMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_fvScalarMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: volScalarField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_volScalarField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: dimensionedScalar, /) -> bool: ...
+
 class fvScalarMatrix:
     @overload
-    def __init__(self, arg: fvScalarMatrix) -> None: ...
+    def __init__(self, arg: fvScalarMatrix, /) -> None: ...
 
     @overload
     def __init__(self, arg: tmp_fvScalarMatrix, /) -> None: ...
@@ -3263,6 +4487,39 @@ class fvScalarMatrix:
     @overload
     def __sub__(self, arg: tmp_volScalarField, /) -> tmp_fvScalarMatrix: ...
 
+    @overload  # type: ignore[override]
+    def __eq__(self, other: fvScalarMatrix) -> tmp_fvScalarMatrix: ...
+
+    @overload
+    def __eq__(self, other: tmp_fvScalarMatrix) -> tmp_fvScalarMatrix: ...
+
+    @overload
+    def __eq__(self, other: volScalarField) -> tmp_fvScalarMatrix: ...
+
+    @overload
+    def __eq__(self, other: tmp_volScalarField) -> tmp_fvScalarMatrix: ...
+
+    @overload
+    def __eq__(self, other: dimensionedScalar) -> tmp_fvScalarMatrix:
+        """
+        Equation operator (OpenFOAM's ==): the matrix of lhs - rhs, the rhs moved into the source; returns a new tmp matrix.
+        """
+
+    @overload  # type: ignore[override]
+    def __ne__(self, arg: fvScalarMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_fvScalarMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: volScalarField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_volScalarField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: dimensionedScalar, /) -> bool: ...
+
 class tmp_fvVectorMatrix:
     @overload
     def __add__(self, arg: tmp_fvVectorMatrix, /) -> tmp_fvVectorMatrix: ...
@@ -3282,9 +4539,42 @@ class tmp_fvVectorMatrix:
     @overload
     def __sub__(self, arg: tmp_volVectorField, /) -> tmp_fvVectorMatrix: ...
 
+    @overload  # type: ignore[override]
+    def __eq__(self, other: fvVectorMatrix) -> tmp_fvVectorMatrix: ...
+
+    @overload
+    def __eq__(self, other: tmp_fvVectorMatrix) -> tmp_fvVectorMatrix: ...
+
+    @overload
+    def __eq__(self, other: volVectorField) -> tmp_fvVectorMatrix: ...
+
+    @overload
+    def __eq__(self, other: tmp_volVectorField) -> tmp_fvVectorMatrix: ...
+
+    @overload
+    def __eq__(self, other: dimensionedVector) -> tmp_fvVectorMatrix:
+        """
+        Equation operator (OpenFOAM's ==): the matrix of lhs - rhs, the rhs moved into the source; returns a new tmp matrix.
+        """
+
+    @overload  # type: ignore[override]
+    def __ne__(self, arg: fvVectorMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_fvVectorMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: volVectorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_volVectorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: dimensionedVector, /) -> bool: ...
+
 class fvVectorMatrix:
     @overload
-    def __init__(self, arg: fvVectorMatrix) -> None: ...
+    def __init__(self, arg: fvVectorMatrix, /) -> None: ...
 
     @overload
     def __init__(self, arg: tmp_fvVectorMatrix, /) -> None: ...
@@ -3333,6 +4623,39 @@ class fvVectorMatrix:
     @overload
     def __sub__(self, arg: tmp_volVectorField, /) -> tmp_fvVectorMatrix: ...
 
+    @overload  # type: ignore[override]
+    def __eq__(self, other: fvVectorMatrix) -> tmp_fvVectorMatrix: ...
+
+    @overload
+    def __eq__(self, other: tmp_fvVectorMatrix) -> tmp_fvVectorMatrix: ...
+
+    @overload
+    def __eq__(self, other: volVectorField) -> tmp_fvVectorMatrix: ...
+
+    @overload
+    def __eq__(self, other: tmp_volVectorField) -> tmp_fvVectorMatrix: ...
+
+    @overload
+    def __eq__(self, other: dimensionedVector) -> tmp_fvVectorMatrix:
+        """
+        Equation operator (OpenFOAM's ==): the matrix of lhs - rhs, the rhs moved into the source; returns a new tmp matrix.
+        """
+
+    @overload  # type: ignore[override]
+    def __ne__(self, arg: fvVectorMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_fvVectorMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: volVectorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_volVectorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: dimensionedVector, /) -> bool: ...
+
 class tmp_fvTensorMatrix:
     @overload
     def __add__(self, arg: tmp_fvTensorMatrix, /) -> tmp_fvTensorMatrix: ...
@@ -3352,9 +4675,42 @@ class tmp_fvTensorMatrix:
     @overload
     def __sub__(self, arg: tmp_volTensorField, /) -> tmp_fvTensorMatrix: ...
 
+    @overload  # type: ignore[override]
+    def __eq__(self, other: fvTensorMatrix) -> tmp_fvTensorMatrix: ...
+
+    @overload
+    def __eq__(self, other: tmp_fvTensorMatrix) -> tmp_fvTensorMatrix: ...
+
+    @overload
+    def __eq__(self, other: volTensorField) -> tmp_fvTensorMatrix: ...
+
+    @overload
+    def __eq__(self, other: tmp_volTensorField) -> tmp_fvTensorMatrix: ...
+
+    @overload
+    def __eq__(self, other: dimensionedTensor) -> tmp_fvTensorMatrix:
+        """
+        Equation operator (OpenFOAM's ==): the matrix of lhs - rhs, the rhs moved into the source; returns a new tmp matrix.
+        """
+
+    @overload  # type: ignore[override]
+    def __ne__(self, arg: fvTensorMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_fvTensorMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: volTensorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_volTensorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: dimensionedTensor, /) -> bool: ...
+
 class fvTensorMatrix:
     @overload
-    def __init__(self, arg: fvTensorMatrix) -> None: ...
+    def __init__(self, arg: fvTensorMatrix, /) -> None: ...
 
     @overload
     def __init__(self, arg: tmp_fvTensorMatrix, /) -> None: ...
@@ -3403,6 +4759,39 @@ class fvTensorMatrix:
     @overload
     def __sub__(self, arg: tmp_volTensorField, /) -> tmp_fvTensorMatrix: ...
 
+    @overload  # type: ignore[override]
+    def __eq__(self, other: fvTensorMatrix) -> tmp_fvTensorMatrix: ...
+
+    @overload
+    def __eq__(self, other: tmp_fvTensorMatrix) -> tmp_fvTensorMatrix: ...
+
+    @overload
+    def __eq__(self, other: volTensorField) -> tmp_fvTensorMatrix: ...
+
+    @overload
+    def __eq__(self, other: tmp_volTensorField) -> tmp_fvTensorMatrix: ...
+
+    @overload
+    def __eq__(self, other: dimensionedTensor) -> tmp_fvTensorMatrix:
+        """
+        Equation operator (OpenFOAM's ==): the matrix of lhs - rhs, the rhs moved into the source; returns a new tmp matrix.
+        """
+
+    @overload  # type: ignore[override]
+    def __ne__(self, arg: fvTensorMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_fvTensorMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: volTensorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_volTensorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: dimensionedTensor, /) -> bool: ...
+
 class tmp_fvSymmTensorMatrix:
     @overload
     def __add__(self, arg: tmp_fvSymmTensorMatrix, /) -> tmp_fvSymmTensorMatrix: ...
@@ -3422,9 +4811,42 @@ class tmp_fvSymmTensorMatrix:
     @overload
     def __sub__(self, arg: tmp_volSymmTensorField, /) -> tmp_fvSymmTensorMatrix: ...
 
+    @overload  # type: ignore[override]
+    def __eq__(self, other: fvSymmTensorMatrix) -> tmp_fvSymmTensorMatrix: ...
+
+    @overload
+    def __eq__(self, other: tmp_fvSymmTensorMatrix) -> tmp_fvSymmTensorMatrix: ...
+
+    @overload
+    def __eq__(self, other: volSymmTensorField) -> tmp_fvSymmTensorMatrix: ...
+
+    @overload
+    def __eq__(self, other: tmp_volSymmTensorField) -> tmp_fvSymmTensorMatrix: ...
+
+    @overload
+    def __eq__(self, other: dimensionedSymmTensor) -> tmp_fvSymmTensorMatrix:
+        """
+        Equation operator (OpenFOAM's ==): the matrix of lhs - rhs, the rhs moved into the source; returns a new tmp matrix.
+        """
+
+    @overload  # type: ignore[override]
+    def __ne__(self, arg: fvSymmTensorMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_fvSymmTensorMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: volSymmTensorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_volSymmTensorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: dimensionedSymmTensor, /) -> bool: ...
+
 class fvSymmTensorMatrix:
     @overload
-    def __init__(self, arg: fvSymmTensorMatrix) -> None: ...
+    def __init__(self, arg: fvSymmTensorMatrix, /) -> None: ...
 
     @overload
     def __init__(self, arg: tmp_fvSymmTensorMatrix, /) -> None: ...
@@ -3472,6 +4894,39 @@ class fvSymmTensorMatrix:
 
     @overload
     def __sub__(self, arg: tmp_volSymmTensorField, /) -> tmp_fvSymmTensorMatrix: ...
+
+    @overload  # type: ignore[override]
+    def __eq__(self, other: fvSymmTensorMatrix) -> tmp_fvSymmTensorMatrix: ...
+
+    @overload
+    def __eq__(self, other: tmp_fvSymmTensorMatrix) -> tmp_fvSymmTensorMatrix: ...
+
+    @overload
+    def __eq__(self, other: volSymmTensorField) -> tmp_fvSymmTensorMatrix: ...
+
+    @overload
+    def __eq__(self, other: tmp_volSymmTensorField) -> tmp_fvSymmTensorMatrix: ...
+
+    @overload
+    def __eq__(self, other: dimensionedSymmTensor) -> tmp_fvSymmTensorMatrix:
+        """
+        Equation operator (OpenFOAM's ==): the matrix of lhs - rhs, the rhs moved into the source; returns a new tmp matrix.
+        """
+
+    @overload  # type: ignore[override]
+    def __ne__(self, arg: fvSymmTensorMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_fvSymmTensorMatrix, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: volSymmTensorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: tmp_volSymmTensorField, /) -> bool: ...
+
+    @overload
+    def __ne__(self, arg: dimensionedSymmTensor, /) -> bool: ...
 
 class SolverScalarPerformance:
     def __init__(self) -> None: ...

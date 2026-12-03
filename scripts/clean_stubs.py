@@ -115,14 +115,142 @@ TYPE_REPLACEMENTS = {
     r"(\s*)def __release_buffer__\(self, buffer\):": r"\1def __release_buffer__(self, buffer: memoryview) -> None:",
     # Fix untyped dict returns
     r"\) -> dict:": ") -> dict[str, typing.Any]:",
-    # Fix DictionaryGetProxy/DictionaryGetOrDefaultProxy return types
-    # proxy[Type]("key") returns a callable, not object
-    r"(class DictionaryGet(?:OrDefault)?Proxy:\n\s+def __getitem__\(self, arg: object, /\)) -> object:": r"\1 -> typing.Callable[..., typing.Any]:",
     # Fix bare generic types from nanobind stubgen
     r"\barg: tuple\b": "arg: tuple[typing.Any, ...]",
     r"\barg: list\b": "arg: list[typing.Any]",
     r"\b__all__: list\b": "__all__: list[str]",
 }
+
+
+# Typing that nanobind stubgen cannot derive from the C++ signatures. Each
+# entry is (pattern, replacement) applied with re.sub, after TYPE_REPLACEMENTS.
+CURATED_SIGNATURES: list[tuple[str, str]] = [
+    # dictionary.entryType returns one of a fixed set of kinds
+    (
+        r"def entryType\(self, key: str \| Pattern\) -> str:",
+        'def entryType(self, key: str | Pattern) -> typing.Literal["dict", "label", "scalar", '
+        '"bool", "word", "string", "list"]:',
+    ),
+    # d.get[T](key) -> T and d.getOrDefault[T](key, default) -> T | type(default)
+    (
+        r"(class DictionaryGetProxy:\n\s+def __getitem__\(self, arg): object(, /\)) -> object:",
+        r"\1: type[_T]\2 -> typing.Callable[[str | Pattern], _T]:",
+    ),
+    (
+        r"(class DictionaryGetOrDefaultProxy:\n\s+def __getitem__\(self, arg): object(, /\)) "
+        r"-> object:",
+        r"\1: type[_T]\2 -> _GetOrDefault[_T]:",
+    ),
+    (
+        r"\nclass DictionaryGetProxy:",
+        "\n"
+        '_T = typing.TypeVar("_T")\n'
+        '_T_co = typing.TypeVar("_T_co", covariant=True)\n'
+        '_D = typing.TypeVar("_D")\n\n'
+        "class _GetOrDefault(typing.Protocol[_T_co]):\n"
+        "    def __call__(self, key: str | Pattern, default_value: _D) -> _T_co | _D: ...\n\n"
+        "class DictionaryGetProxy:",
+    ),
+    # the deprecated dictionary.get_* readers
+    (
+        r"(\n[ \t]+)def (get_(?:word|scalar|vector|tensor|wordList|scalarField|vectorField|"
+        r"tensorField)\(self, arg: str, /\))",
+        r'\1@typing_extensions.deprecated("Use get[T](key)")\1def \2',
+    ),
+    # IOobject takes plain str for its name and instance (implicit conversion)
+    (
+        r"def __init__\(self, name: Word, instance: fileName, registry: Time,",
+        "def __init__(self, name: Word | str, instance: fileName | Word | str, registry: Time,",
+    ),
+    # X.read_field(mesh, name, default=...) calls default() -> X or tmp_X
+    (
+        r"default: Callable\) -> (\w+):",
+        r"default: Callable[[], \1 | tmp_\1]) -> \1:",
+    ),
+    # patch_field == values takes anything numpy turns into an array
+    (r"def __eq__\(self, values: object\)", "def __eq__(self, values: ArrayLike)"),
+    # bare tuple/list returns from nb::tuple / nb::list
+    (r"def ddtSchemeInfo\((.*)\) -> tuple:", r"def ddtSchemeInfo(\1) -> tuple[str, float]:"),
+    (
+        r"def split_mesh_regions\((.*)\) -> list:",
+        r"def split_mesh_regions(\1) -> list[dict[str, typing.Any]]:",
+    ),
+    (r"\) -> tuple:", ") -> tuple[typing.Any, ...]:"),
+    (r"\) -> list:", ") -> list[typing.Any]:"),
+]
+
+_EQ_NE = re.compile(r"^(\s*)def (__eq__|__ne__)\((.*)$")
+_CLASS = re.compile(r"^(\s*)class (\w+)")
+_PLAIN_COMPARE = re.compile(r"self, (?:arg|other): object(?:, /)?\) -> bool:")
+
+
+def ignore_operator_overrides(content: str) -> str:
+    """Mark __eq__/__ne__ that are not object comparisons with ignore[override].
+
+    OpenFOAM's == is no comparison: on a field it is the forced assignment
+    (returns None), on an fvMatrix it builds the equation lhs - rhs (returns
+    a tmp matrix). Their signatures differ from object.__eq__, which mypy
+    reports once per method, on its first overload. The comment goes on that
+    first @overload line, or on the def line when there is a single one.
+    """
+    lines = content.split("\n")
+    classes: list[tuple[int, str]] = []  # (indent, name) stack
+    seen: set[tuple[str, str]] = set()
+    for i, line in enumerate(lines):
+        m = _CLASS.match(line)
+        if m:
+            indent = len(m.group(1))
+            while classes and classes[-1][0] >= indent:
+                classes.pop()
+            classes.append((indent, m.group(2)))
+            continue
+        m = _EQ_NE.match(line)
+        if not m:
+            continue
+        indent = len(m.group(1))
+        while classes and classes[-1][0] >= indent:
+            classes.pop()
+        key = (classes[-1][1] if classes else "", m.group(2))
+        if key in seen:
+            continue
+        seen.add(key)
+        j = i - 1
+        while j >= 0 and not lines[j].strip():
+            j -= 1
+        overloaded = j >= 0 and lines[j].strip() == "@overload"
+        if not overloaded and _PLAIN_COMPARE.search(m.group(3)):
+            continue
+        target = j if overloaded else i
+        if "type: ignore" not in lines[target]:
+            lines[target] += "  # type: ignore[override]"
+    return "\n".join(lines)
+
+
+def curate_stubs(content: str) -> str:
+    for pattern, replacement in CURATED_SIGNATURES:
+        content = re.sub(pattern, replacement, content)
+    content = ignore_operator_overrides(content)
+    if "typing_extensions." in content and "import typing_extensions" not in content:
+        # before the first import: stubgen's "import typing" is only added later
+        content = re.sub(
+            r"^(import |from )",
+            r"import typing_extensions\n\1",
+            content,
+            count=1,
+            flags=re.MULTILINE,
+        )
+    if "ArrayLike" in content and not re.search(r"import .*\bArrayLike\b", content):
+        content = re.sub(
+            r"^from numpy\.typing import (.*)$",
+            lambda m: (
+                "from numpy.typing import "
+                + ", ".join(sorted({"ArrayLike", *m.group(1).split(", ")}))
+            ),
+            content,
+            count=1,
+            flags=re.MULTILINE,
+        )
+    return content
 
 
 def fix_dotted_submodule_imports(content: str) -> str:
@@ -209,8 +337,11 @@ def main():
         # Rewrite invalid dotted submodule re-exports into valid imports
         content = fix_dotted_submodule_imports(content)
 
+        # Typing stubgen cannot derive: generics, literals, operator overrides
+        content = curate_stubs(content)
+
         # Ensure 'import typing' is present if typing.Any was introduced
-        if "typing.Any" in content and "import typing" not in content:
+        if "typing.Any" in content and not re.search(r"^import typing$", content, re.MULTILINE):
             # Add after the first line (module docstring or import)
             lines = content.split("\n")
             insert_idx = 0

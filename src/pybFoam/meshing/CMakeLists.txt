@@ -9,6 +9,8 @@ set(MESHING_SOURCES
     mesh_generation.C
     bind_checkmesh.cpp
     bind_snappy.cpp
+    bind_scale_surface.cpp
+    bind_split_mesh_regions.cpp
     ${CHECKMESH_DIR}/checkGeometry.C
     ${CHECKMESH_DIR}/checkTopology.C
     ${CHECKMESH_DIR}/checkTools.C
@@ -20,6 +22,8 @@ set(MESHING_HEADERS
     bind_blockmesh.hpp
     bind_checkmesh.hpp
     bind_snappy.hpp
+    bind_scale_surface.hpp
+    bind_split_mesh_regions.hpp
     mesh_utils.H
 )
 
@@ -71,6 +75,14 @@ else()
     message(FATAL_ERROR "decompositionMethods library not found")
 endif()
 
+# Link reconstruct library (processorMeshes, for splitMeshRegions)
+find_library(RECONSTRUCT_LIB reconstruct HINTS "$ENV{FOAM_LIBBIN}")
+if(RECONSTRUCT_LIB)
+    target_link_libraries(meshing PRIVATE ${RECONSTRUCT_LIB})
+else()
+    message(FATAL_ERROR "reconstruct library not found")
+endif()
+
 # Add include directories specific to this module
 target_include_directories(meshing PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
@@ -82,6 +94,7 @@ target_include_directories(meshing SYSTEM PRIVATE
     ${FOAM_SRC}/mesh/snappyHexMesh/lnInclude
     ${FOAM_SRC}/parallel/decompose/lnInclude
     ${FOAM_SRC}/parallel/decompose/decompositionMethods/lnInclude
+    ${FOAM_SRC}/parallel/reconstruct/reconstruct/lnInclude
 )
 
 # Add blockMesh include path as SYSTEM to avoid warnings

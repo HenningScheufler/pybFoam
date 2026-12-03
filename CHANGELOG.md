@@ -1,5 +1,110 @@
 # Changelog
 
+## [0.8.0]
+
+* add `dictionary.entryType(key)`: the kind of an entry from its tokens,
+  `"dict"`, `"label"`, `"scalar"`, `"bool"`, `"word"`, `"string"` or `"list"`
+  (several tokens, e.g. `Gauss linear` or `(0 0 1)`); Switch words such as
+  `yes` are `"word"`
+* add `dictionary.isPattern(key)`: whether the entry that `key` reads (as
+  `found` and `get` do) has a regex key such as `"(U|k|epsilon)"`
+* add `dictionary.keys()`: the stored keys in order, a `str` for a literal key
+  and a `Pattern` for a regex key, so `d.set(key, ...)` writes the same kind back
+* `get[T]`, `getOrDefault[T]` and the `get_*` readers raise `TypeError` for an
+  entry of the wrong type instead of exiting the process with a FatalIOError;
+  `get[str]` on a sub-dictionary and `subDict` on a stream entry raise
+  `TypeError`, and `subDict` on a missing key raises `KeyError`
+* add `Pattern`, a regex key written quoted in a dictionary file:
+  `d.set(Pattern("(U|k)"), 0.7)` writes `"(U|k)" 0.7;`. `set`, `add`,
+  `subDictOrAdd`, `subDict`, `found`, `isDict`, `entryType`, `isPattern`,
+  `remove`, `get[T]` and `getOrDefault[T]` take a `Pattern` key and address that
+  regex entry itself; a str key is a plain word, looked up as OpenFOAM does
+  (literal, then regex keys)
+* writes are literal: `set`, `add`, `subDictOrAdd` and `remove` with a str key
+  address only the literal entry spelled so. `set("k", dictionary())` no longer
+  clears a matching `"(U|k)"` block, and `subDictOrAdd("k")` adds a literal `k`
+  instead of returning the `"(U|k)"` block. A dictionary holds one entry per
+  spelling, so `set`, `add` and `subDictOrAdd` raise `ValueError` for a str key
+  that spells a regex entry (`"U.*"` next to `Pattern("U.*")`), and
+  `remove("U.*")` leaves that entry and returns `False`
+* `set`, `add` and `subDictOrAdd` raise `ValueError` for a str key that a
+  dictionary file would not read back as one word: `"(U|k)"` (use
+  `Pattern("(U|k)")`), `"a b"`, `"1"` or `""`; keys such as `div(phi,U)` and
+  `interpolate((1|A(U)))` are one word
+* `set` and `add` take the same values: a `str` is read as dictionary tokens
+  (`"Gauss linear"` writes `Gauss linear;`, `"1e-6"` a number), an `int` writes
+  a label (`10000000`, not `1e+07`), a `bool` writes `true`/`false` (was `1`/`0`),
+  and add `String("a b")` for a quoted string; `add` gains `bool`, `int`, `str`,
+  `labelList` and `dictionary`
+* `subDictOrAdd` returns the sub-dictionary itself, not a copy, so entries set
+  on it are kept, and raises `TypeError` if the entry is not a sub-dictionary
+* type stubs: `get[T]` returns `T` and `getOrDefault[T](key, default)` returns
+  `T | type(default)` for mypy
+* add `fvMatrix == rhs` (and on `tmp_fvMatrix`), OpenFOAM's equation operator:
+  the matrix of lhs - rhs with the right-hand side moved into the source, for a
+  matrix, a vol field, a tmp vol field or a dimensioned value on the right, as in
+  `solve(fvm.ddt(U) + fvm.div(phi, U) == -fvc.grad(p))`; a tmp operand is
+  consumed, as with `+` and `-`. `!=` with any of these raises `TypeError`
+  instead of negating the equation
+* stubs: `scripts/clean_stubs.py` now applies the hand-written typing itself
+  (generic `get[T]`/`getOrDefault[T]`, `entryType` literals, `read_field`
+  defaults, `# type: ignore[override]` on the `==` operators), so regenerated
+  stubs pass mypy strict; `generate_stubs.sh` runs `uv run --no-sync` so the
+  stubs describe the installed build, not a cached wheel
+
+### Deprecated
+
+Each still works and emits a `DeprecationWarning`:
+
+* `dictionary.get_word`, `get_scalar`, `get_vector`, `get_tensor`,
+  `get_wordList`, `get_scalarField`, `get_vectorField`, `get_tensorField`:
+  use `get[T](key)` (`get[Word]`, `get[float]`, `get[vector]`, ...)
+* `set`/`add` with a `Word` that is not a single word (`Word("Gauss linear")`):
+  pass a `str`
+
+## [0.7.3] - unreleased
+
+* add a `region` keyword to `createMesh(time, ...)` and `fvMesh(time, ...)`
+  (default `"region0"`): opens constant/<region>/polyMesh as OpenFOAM's
+  createNamedMesh.H does; the region's fields are read from and written to
+  <time>/<region>/, and its fvSchemes/fvSolution come from system/<region>/
+* add `meshing.scale_surface(input_path, output_path, scale)`, the
+  `surfaceTransformPoints -scale` of OpenFOAM: one factor or three (x, y, z);
+  the STL solid names are kept
+* add `meshing.split_mesh_regions(mesh, overwrite=True,
+  interface_patch_type="mappedWall", read_from_disk=False, verbose=False)`,
+  a port of `splitMeshRegions -cellZonesOnly [-overwrite]`: writes one region
+  per cellZone to constant/<zone>/polyMesh with its fields, and returns each
+  region's name and mesh statistics; `interface_patch_type="wall"` writes the
+  `<a>_to_<b>` interface patches as plain walls without mapped information
+* `split_mesh_regions` splits the given fvMesh in memory, with its registered
+  fields as they are plus the unregistered fields of the time directory; the
+  mesh keeps its patches (the interface patches are removed again) but its
+  demand-driven geometry is cleared; `read_from_disk=True` splits the mesh
+  and fields on disk instead and leaves the mesh untouched
+
+## [0.7.2] - unreleased
+
+* add `polyPatch.localPoints()`, `meshPoints()` and `faceCentres()` as numpy
+  copies (OpenFOAM clears these caches when the mesh moves)
+* add `fvMesh.boundaryMesh()` and `fvMesh.movePoints(points)`; within one time
+  index the old-time geometry is kept, so moving back to a time step's start
+  points restores that step's geometry
+* add `dynamicFvMesh.New(io)`, which builds a region's mesh (moving when
+  `constant/<region>/dynamicMeshDict` selects it), and `dynamicFvMesh.update()`
+* `fileName` converts implicitly from `str` and `Word`
+* add forced assignment `field == other` (a field, tmp field or dimensioned
+  value) on every vol/surface/point field: OpenFOAM's `==`, which sets the cells
+  and every patch, fixedValue ones included, and returns None; `!=` raises
+  `TypeError`
+* add `field.boundaryFieldRef()[patch]` (index or name), returning the patch
+  field (`fvPatch*Field`, `fvsPatch*Field`, `pointPatch*Field`); `pf == values`
+  force-assigns a field, a uniform value, a tmp or a numpy array
+* add `pointMesh.New(mesh)`, `pointScalarField` and `pointVectorField` (with
+  `tmp_` types and `read_field`, including `default=`)
+* an unknown patch name in `field[name]` raises `ValueError` instead of a
+  FatalError
+
 ## [0.7.1]
 
 * add `fvMesh.points()`

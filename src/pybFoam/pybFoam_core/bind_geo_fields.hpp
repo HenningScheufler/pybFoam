@@ -93,7 +93,7 @@ GeometricField<Type, PatchField, GeoMesh> read_geoField
 
 template<class Type, template<class> class PatchField, class GeoMesh>
 auto
-declare_geofields(nb::module_ &m, std::string className);
+declare_geofields(nb::module_ &m, std::string className, std::string patchClassName);
 
 template<class Type, template<class> class PatchField, class GeoMesh>
 GeometricField<scalar, PatchField, GeoMesh>

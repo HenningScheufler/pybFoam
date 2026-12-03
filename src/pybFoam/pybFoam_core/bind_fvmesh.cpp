@@ -22,6 +22,9 @@ License
 #include "bind_polymesh.hpp"
 #include <memory>
 #include <nanobind/make_iterator.h>
+#include <stdexcept>
+#include <string>
+
 #include "volFields.H"
 #include "surfaceFields.H"
 #include "dynamicFvMesh.H"
@@ -37,21 +40,33 @@ License
 namespace Foam
 {
 
-    fvMesh *createMesh(const Time &time, bool autoWrite)
+namespace
+{
+
+    // The IOobject of the mesh of region `region` at the current time
+    IOobject meshIO(const Time &time, const word &region)
     {
-        fvMesh *mesh(
-            new fvMesh(
-                IOobject(
-                    "region0",
-                    time.timeName(),
-                    time,
-                    IOobject::MUST_READ),
-                false));
-        mesh->init(true);
+        return IOobject(region, time.timeName(), time, IOobject::MUST_READ);
+    }
+
+    // Completes the construction of a mesh read from disk; writes it if asked
+    void initMesh(fvMesh &mesh, bool autoWrite)
+    {
+        mesh.init(true);
         if (autoWrite)
         {
-            mesh->write();
+            mesh.write();
         }
+    }
+
+} // namespace
+
+    // The mesh of region `region` (constant/<region>/polyMesh), as
+    // createNamedMesh.H builds it; polyMesh::defaultRegion is constant/polyMesh.
+    fvMesh *createMesh(const Time &time, bool autoWrite, const word &region)
+    {
+        fvMesh *mesh(new fvMesh(meshIO(time, region), false));
+        initMesh(*mesh, autoWrite);
         return mesh;
     }
 
@@ -60,44 +75,80 @@ namespace Foam
         // Write the polyMesh to disk
         polyMeshRef.write();
 
-        // Get the time and location info from the polyMesh
-        const Time& time = polyMeshRef.time();
-        const word& regionName = polyMeshRef.name();
-
-        // Create fvMesh by reading from disk where polyMesh was written
-        fvMesh *mesh(
-            new fvMesh(
-                IOobject(
-                    regionName,
-                    time.timeName(),
-                    time,
-                    IOobject::MUST_READ),
-                false));
-        mesh->init(true);
-
-        if (autoWrite)
-        {
-            mesh->write();
-        }
-
-        return mesh;
+        // Create fvMesh by reading from disk where polyMesh was written,
+        // at the polyMesh's time and region
+        return createMesh(polyMeshRef.time(), autoWrite, polyMeshRef.name());
     }
+
+namespace
+{
+
+    // The fvSchemes ddt entry a solver has to branch on rather than just
+    // apply: interFoam's alphaEqn.H builds the scheme named by `key`
+    // (falling back to fvSchemes' `default`) and reads the Crank-Nicolson
+    // off-centring coefficient off it. Returns (scheme name, ocCoeff); the
+    // coefficient is a Function1 of time, so it is evaluated at the current
+    // time and is 0 for every scheme that has none.
+    nanobind::tuple ddtSchemeInfo(const fvMesh &mesh, const word &key)
+    {
+        ITstream is(mesh.ddtScheme(key));
+        is.rewind();
+        tmp<fv::ddtScheme<scalar>> tddt
+        (
+            fv::ddtScheme<scalar>::New(mesh, is)
+        );
+        const fv::ddtScheme<scalar>& ddt = tddt();
+        scalar ocCoeff = 0;
+        if (isType<fv::CrankNicolsonDdtScheme<scalar>>(ddt))
+        {
+            ocCoeff = refCast<const fv::CrankNicolsonDdtScheme<scalar>>(ddt).ocCoeff();
+        }
+        return nanobind::make_tuple(std::string(ddt.type()), ocCoeff);
+    }
+
+    // movePoints(points): move the mesh to new points, as a motion solver's
+    // update does: the geometry and the mesh motion flux follow. Within one
+    // time index the old-time points and volumes are kept, so moving back to
+    // the points of the start of a time step restores that step's geometry
+    // (re-solving a time step, e.g. an implicitly coupled one). The points
+    // must be as many as mesh.nPoints() and the mesh's topology is unchanged.
+    void movePointsChecked(fvMesh &mesh, const pointField& points)
+    {
+        if (points.size() != mesh.nPoints())
+        {
+            throw std::invalid_argument(
+                "fvMesh.movePoints: got " + std::to_string(points.size())
+                + " points, the mesh has " + std::to_string(mesh.nPoints()));
+        }
+        mesh.movePoints(points);
+    }
+
+} // namespace
 
 }
 
-void bindFvMesh(nanobind::module_ &m)
+namespace
 {
-    using namespace Foam;
-    namespace nb = nanobind;
 
+namespace nb = nanobind;
+using FvMeshClass = nb::class_<Foam::fvMesh>;
+
+void bind_create_mesh(nb::module_ &m)
+{
     m.def("createMesh",
-        [](const Foam::Time& time, bool autoWrite) {
-            return Foam::createMesh(time, autoWrite);
+        [](const Foam::Time& time, bool autoWrite, const std::string& region) {
+            return Foam::createMesh(time, autoWrite, Foam::word(region));
         },
         nb::arg("time"), nb::arg("autoWrite") = false,
+        nb::arg("region") = std::string(Foam::polyMesh::defaultRegion),
         nb::rv_policy::take_ownership,
-        "Create a mesh from a Time object");
+        "Create the mesh of region `region` (constant/<region>/polyMesh; "
+        "fields in <time>/<region>/, fvSchemes and fvSolution in "
+        "system/<region>/) from a Time object");
+}
 
+void bind_fvBoundaryMesh(nb::module_ &m)
+{
     nb::class_<Foam::fvBoundaryMesh>(m, "fvBoundaryMesh")
         .def("size", [](const Foam::fvBoundaryMesh& self) { return self.size(); })
         .def("__len__", [](const Foam::fvBoundaryMesh& self) { return self.size(); })
@@ -111,7 +162,10 @@ void bindFvMesh(nanobind::module_ &m)
         .def("findPatchID", [](const Foam::fvBoundaryMesh& self, const Foam::word& patchName) {
             return self.findPatchID(patchName);
         });
+}
 
+void bind_fvPatch(nb::module_ &m)
+{
     nb::class_<Foam::fvPatch>(m, "fvPatch")
         .def("name", [](const Foam::fvPatch& self) -> const Foam::word& {
             return self.name();
@@ -120,29 +174,30 @@ void bindFvMesh(nanobind::module_ &m)
         .def("start", [](const Foam::fvPatch& self) { return self.start(); })
         .def("index", [](const Foam::fvPatch& self) { return self.index(); })
         .def("coupled", [](const Foam::fvPatch& self) { return self.coupled(); });
+}
 
-    nb::class_<Foam::fvMesh>(m, "fvMesh")
-        .def("__init__", [](Foam::fvMesh* self, const Foam::Time& time, bool autoWrite) {
-             new (self) Foam::fvMesh(
-                IOobject(
-                    "region0",
-                    time.timeName(),
-                    time,
-                    IOobject::MUST_READ),
-                false);
-             self->init(true);
-             if (autoWrite)
-             {
-                 self->write();
-             }
-        }, nb::arg("time"), nb::arg("autoWrite") = false)
+void bind_fvmesh_construction(FvMeshClass &cls)
+{
+    cls
+        .def("__init__", [](Foam::fvMesh* self, const Foam::Time& time, bool autoWrite,
+                            const std::string& region) {
+             new (self) Foam::fvMesh(Foam::meshIO(time, Foam::word(region)), false);
+             Foam::initMesh(*self, autoWrite);
+        }, nb::arg("time"), nb::arg("autoWrite") = false,
+           nb::arg("region") = std::string(Foam::polyMesh::defaultRegion))
         .def_static("fromPolyMesh",
             [](Foam::polyMesh& polyMesh, bool autoWrite) {
                 return Foam::createMeshFromPolyMesh(polyMesh, autoWrite);
             },
             nb::arg("polyMesh"), nb::arg("autoWrite") = false,
             nb::rv_policy::take_ownership,
-            "Create fvMesh from polyMesh by writing to disk and reading back")
+            "Create fvMesh from polyMesh by writing to disk and reading back");
+}
+
+// Sizes, points, patches and the finite-volume geometry
+void bind_fvmesh_geometry(FvMeshClass &cls)
+{
+    cls
         .def("nCells", [](const Foam::fvMesh& self)
         {
             return self.nCells();
@@ -162,6 +217,10 @@ void bindFvMesh(nanobind::module_ &m)
         .def("points", [](const Foam::fvMesh& self) -> const Foam::pointField& {
             return self.points();
         }, nb::rv_policy::reference_internal)
+        // The polyPatches (localPoints, meshPoints).
+        .def("boundaryMesh", [](const Foam::fvMesh& self) -> const Foam::polyBoundaryMesh& {
+            return self.boundaryMesh();
+        }, nb::rv_policy::reference_internal)
         .def("time", &Foam::fvMesh::time, nb::rv_policy::reference)
         .def("C", &Foam::fvMesh::C, nb::rv_policy::reference)
         .def("V", [](const Foam::fvMesh &self) -> const Foam::Field<Foam::scalar>&
@@ -169,34 +228,16 @@ void bindFvMesh(nanobind::module_ &m)
              nb::rv_policy::reference)
         .def("Cf", &Foam::fvMesh::Cf, nb::rv_policy::reference)
         .def("Sf", &Foam::fvMesh::Sf, nb::rv_policy::reference)
-        .def("magSf", &Foam::fvMesh::magSf, nb::rv_policy::reference)
+        .def("magSf", &Foam::fvMesh::magSf, nb::rv_policy::reference);
+}
+
+// What solvers read off the mesh: flux-required fields, ddt schemes, solver
+// performance and the final-iteration flag; then the fv boundary and write()
+void bind_fvmesh_solution(FvMeshClass &cls)
+{
+    cls
         .def("setFluxRequired", &Foam::fvMesh::setFluxRequired)
-        // The fvSchemes ddt entry a solver has to branch on rather than just
-        // apply: interFoam's alphaEqn.H builds the scheme named by `key`
-        // (falling back to fvSchemes' `default`) and reads the Crank-Nicolson
-        // off-centring coefficient off it. Returns (scheme name, ocCoeff); the
-        // coefficient is a Function1 of time, so it is evaluated at the current
-        // time and is 0 for every scheme that has none.
-        .def("ddtSchemeInfo", [](const Foam::fvMesh &self, const Foam::word &key)
-             {
-                Foam::ITstream is(self.ddtScheme(key));
-                is.rewind();
-                Foam::tmp<Foam::fv::ddtScheme<Foam::scalar>> tddt
-                (
-                    Foam::fv::ddtScheme<Foam::scalar>::New(self, is)
-                );
-                const Foam::fv::ddtScheme<Foam::scalar>& ddt = tddt();
-                Foam::scalar ocCoeff = 0;
-                if (Foam::isType<Foam::fv::CrankNicolsonDdtScheme<Foam::scalar>>(ddt))
-                {
-                    ocCoeff =
-                        Foam::refCast
-                        <
-                            const Foam::fv::CrankNicolsonDdtScheme<Foam::scalar>
-                        >(ddt).ocCoeff();
-                }
-                return nb::make_tuple(std::string(ddt.type()), ocCoeff);
-             },
+        .def("ddtSchemeInfo", &Foam::ddtSchemeInfo,
              nb::arg("key"),
              "The (scheme name, off-centring coefficient) of the fvSchemes ddt "
              "entry `key`, e.g. ddtSchemeInfo('ddt(alpha)') -> "
@@ -236,7 +277,12 @@ void bindFvMesh(nanobind::module_ &m)
             return self.boundary();
         }, nb::rv_policy::reference_internal)
         .def("write", [](Foam::fvMesh& self) { return self.write(); },
-             "Write mesh to disk")
+             "Write mesh to disk");
+}
+
+void bind_fvmesh_motion(FvMeshClass &cls)
+{
+    cls
         // dynamic mesh support. All four are virtual on polyMesh/fvMesh, so a
         // plain fvMesh answers false/false and a dynamicFvMesh answers for its
         // motion solver — the caller never has to know which it holds.
@@ -253,10 +299,16 @@ void bindFvMesh(nanobind::module_ &m)
         // guard the call site with moving() exactly as the solvers do.
         .def("phi", [](const Foam::fvMesh &self) -> const Foam::surfaceScalarField&
              { return self.phi(); }, nb::rv_policy::reference_internal)
-        ;
+        // See Foam::movePointsChecked above
+        .def("movePoints", &Foam::movePointsChecked,
+             nb::arg("points"),
+             "Move the mesh to points (as many as nPoints()); keeps the old-time geometry "
+             "within one time index");
+}
 
-
-        nb::class_<Foam::dynamicFvMesh, Foam::fvMesh>(m, "dynamicFvMesh")
+void bind_dynamicFvMesh(nb::module_ &m)
+{
+    nb::class_<Foam::dynamicFvMesh, Foam::fvMesh>(m, "dynamicFvMesh")
         .def_static("New", [](
             const Foam::argList& args,
             const Foam::Time& runTime)
@@ -268,9 +320,42 @@ void bindFvMesh(nanobind::module_ &m)
                 Foam::dynamicFvMesh::New(args, runTime).release()
             );
         })
+        .def_static("New", [](const Foam::IOobject& io)
+            -> std::shared_ptr<Foam::dynamicFvMesh>
+        {
+            return std::shared_ptr<Foam::dynamicFvMesh>(
+                Foam::dynamicFvMesh::New(io).release()
+            );
+        },
+        nb::arg("io"),
+        "The mesh named io.name(), e.g. a region's: IOobject(region, "
+        "time.timeName(), time, IOobject.MUST_READ). A moving mesh when "
+        "constant/<region>/dynamicMeshDict selects one, else a static mesh.")
+        // update(): let the mesh's motion solver (or topology changer) move it
+        // for the current time; True if the mesh changed. Also bound as
+        // updateMesh for existing callers.
+        .def("update", &Foam::dynamicFvMesh::update,
+             "Move (or change) the mesh for the current time; True if it changed")
         .def("updateMesh", &Foam::dynamicFvMesh::update)
         .def("controlledUpdateMesh", &Foam::dynamicFvMesh::controlledUpdate)
-        .def("dynamic", &Foam::dynamicFvMesh::dynamic)
+        .def("dynamic", &Foam::dynamicFvMesh::dynamic);
+}
 
-        ;
+} // namespace
+
+void bindFvMesh(nanobind::module_ &m)
+{
+    bind_create_mesh(m);
+    bind_fvBoundaryMesh(m);
+    bind_fvPatch(m);
+
+    // The groups keep the original registration order: nanobind tries the
+    // overloads of a method in the order they were registered
+    FvMeshClass cls(m, "fvMesh");
+    bind_fvmesh_construction(cls);
+    bind_fvmesh_geometry(cls);
+    bind_fvmesh_solution(cls);
+    bind_fvmesh_motion(cls);
+
+    bind_dynamicFvMesh(m);
 }

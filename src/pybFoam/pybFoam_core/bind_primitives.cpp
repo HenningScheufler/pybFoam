@@ -189,6 +189,13 @@ void bindPrimitives(nanobind::module_& m)
         ;
     nb::implicitly_convertible<std::string, Foam::word>();
 
+    nb::class_<Foam::string>(m, "String",
+        "A quoted string value: d.set(\"file\", String(\"a b.stl\")) writes file \"a b.stl\";")
+        .def(nb::init<const std::string&>(), nb::arg("text"))
+        .def("__str__", [](const Foam::string& self) { return std::string(self); })
+        .def("__repr__", [](const Foam::string& self)
+             { return nb::str("String({!r})").format(std::string(self)); });
+
 
     auto vector = Foam::declare_vectorspace<Foam::vector>(m, std::string("vector"));
         vector
