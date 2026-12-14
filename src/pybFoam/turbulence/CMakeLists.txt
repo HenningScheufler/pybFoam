@@ -10,7 +10,7 @@ set(TURBULENCE_HEADERS
 )
 
 # Create the nanobind module
-nanobind_add_module(turbulence NB_STATIC ${TURBULENCE_SOURCES})
+nanobind_add_module(turbulence NB_STATIC NOMINSIZE ${TURBULENCE_SOURCES})
 
 # Set target properties
 set_target_properties(turbulence PROPERTIES

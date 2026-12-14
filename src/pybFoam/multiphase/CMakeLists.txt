@@ -17,7 +17,7 @@ set(MULTIPHASE_HEADERS
 )
 
 # Create the nanobind module
-nanobind_add_module(multiphase NB_STATIC ${MULTIPHASE_SOURCES})
+nanobind_add_module(multiphase NB_STATIC NOMINSIZE ${MULTIPHASE_SOURCES})
 
 # Set target properties
 set_target_properties(multiphase PROPERTIES
