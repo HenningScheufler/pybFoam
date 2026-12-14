@@ -21,10 +21,19 @@ License
 
 #include "messageStream.H"
 #include "dictionary.H"
+#include "IOstream.H"
 
 
 namespace Foam
 {
+    // with write_precision(n): IOstream::defaultPrecision is n inside the
+    // block and has its old value after it
+    struct WritePrecision
+    {
+        unsigned int digits;
+        unsigned int previous = 0;
+    };
+
     void bindIO(nanobind::module_ &m)
     {
         m.def("Info", [](const std::string& message)
@@ -37,6 +46,24 @@ namespace Foam
             Info << dict << endl;
         });
 
+        nb::class_<WritePrecision>(m, "write_precision",
+            "Context manager: OpenFOAM writes numbers with this many digits inside the\n"
+            "block and with the previous value after it. Without it OpenFOAM writes 6\n"
+            "digits until a Time reads writePrecision from a controlDict.\n\n"
+            "    with write_precision(16):\n"
+            "        d.write(path)")
+            .def("__init__", [](WritePrecision* self, unsigned int digits)
+            {
+                new (self) WritePrecision{digits};
+            }, nb::arg("digits"))
+            .def("__enter__", [](WritePrecision& self)
+            {
+                self.previous = IOstream::defaultPrecision(self.digits);
+            })
+            .def("__exit__", [](WritePrecision& self, nb::args)
+            {
+                IOstream::defaultPrecision(self.previous);
+            }, nb::sig("def __exit__(self, *args: object) -> None"));
     }
 
 

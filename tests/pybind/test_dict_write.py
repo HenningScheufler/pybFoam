@@ -20,6 +20,7 @@ from pybFoam import (
     vector,
     vectorField,
     wordList,
+    write_precision,
 )
 
 
@@ -436,3 +437,30 @@ def test_keys_copy_a_dictionary(tmp_path: Path, mixed_file: dictionary, no_warni
     copy_text, read_back = write_and_read(copy, tmp_path / "copy")
     assert copy_text == original_text
     assert read_back.keys() == mixed_file.keys()
+
+
+def written_value(path: Path) -> str:
+    """The text OpenFOAM writes for 1.23456789012e-05 at the current precision"""
+    d = dictionary()
+    d.set("nu", 1.23456789012e-05)
+    d.write(str(path))
+    match = re.search(r"^nu\s+(\S+);", path.read_text(), re.MULTILINE)
+    assert match is not None
+    return match[1]
+
+
+def test_write_precision_sets_the_digits_and_restores_them(tmp_path: Path) -> None:
+    path = tmp_path / "dict"
+    with write_precision(8):
+        with write_precision(16):
+            assert written_value(path) == "1.23456789012e-05"
+        assert written_value(path) == "1.2345679e-05"
+
+
+def test_write_precision_restores_the_digits_after_an_error(tmp_path: Path) -> None:
+    path = tmp_path / "dict"
+    with write_precision(8):
+        with pytest.raises(RuntimeError, match="inside"):
+            with write_precision(16):
+                raise RuntimeError("inside")
+        assert written_value(path) == "1.2345679e-05"

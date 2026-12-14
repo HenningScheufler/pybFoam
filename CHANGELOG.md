@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+* add `write_precision(digits)`, a context manager that sets the digits OpenFOAM
+  writes numbers with and restores the old value: `with write_precision(16):
+  d.write(path)`. Without it OpenFOAM writes 6 digits until a `Time` reads
+  `writePrecision` from a `controlDict`
+
 ## [0.8.0]
 
 * add `dictionary.entryType(key)`: the kind of an entry from its tokens,
