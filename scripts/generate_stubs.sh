@@ -67,6 +67,7 @@ cp "$STUBS_DIR/fvm.pyi" "$SRC_DIR/fvm/__init__.pyi"
 cp "$STUBS_DIR/fvc.pyi" "$SRC_DIR/fvc/__init__.pyi"
 
 cp "$STUBS_DIR/meshing.pyi" "$SRC_DIR/meshing/__init__.pyi"
+cp "$STUBS_DIR/multiphase.pyi" "$SRC_DIR/multiphase/__init__.pyi"
 cp "$STUBS_DIR/thermo.pyi" "$SRC_DIR/thermo/__init__.pyi"
 cp "$STUBS_DIR/turbulence.pyi" "$SRC_DIR/turbulence/__init__.pyi"
 cp "$STUBS_DIR/runTimeTables.pyi" "$SRC_DIR/runTimeTables/__init__.pyi"
