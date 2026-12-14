@@ -18,6 +18,22 @@ def Info(arg: str, /) -> None: ...
 @overload
 def Info(arg: dictionary, /) -> None: ...
 
+class write_precision:
+    """
+    Context manager: OpenFOAM writes numbers with this many digits inside the
+    block and with the previous value after it. Without it OpenFOAM writes 6
+    digits until a Time reads writePrecision from a controlDict.
+
+        with write_precision(16):
+            d.write(path)
+    """
+
+    def __init__(self, digits: int) -> None: ...
+
+    def __enter__(self) -> None: ...
+
+    def __exit__(self, *args: object) -> None: ...
+
 class keyType:
     @overload
     def __init__(self, arg: Word, /) -> None: ...

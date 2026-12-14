@@ -28,7 +28,7 @@ set(MESHING_HEADERS
 )
 
 # Create the nanobind module
-nanobind_add_module(meshing NB_STATIC ${MESHING_SOURCES})
+nanobind_add_module(meshing NB_STATIC NOMINSIZE ${MESHING_SOURCES})
 
 # Set target properties
 set_target_properties(meshing PROPERTIES

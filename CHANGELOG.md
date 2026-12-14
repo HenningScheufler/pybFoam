@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.8.1]
+
+* add `write_precision(digits)`, a context manager that sets the digits OpenFOAM
+  writes numbers with and restores the old value: `with write_precision(16):
+  d.write(path)`. Without it OpenFOAM writes 6 digits until a `Time` reads
+  `writePrecision` from a `controlDict`
+* compile the modules with the build type's `-O3`: nanobind added `-Os`, so
+  OpenFOAM templates instantiated in pybFoam (e.g. explicit `fvc` operators)
+  ran slower than in OpenFOAM itself
+* stubs: type checkers now find the types of `pybFoam.multiphase`
+
 ## [0.8.0]
 
 * add `dictionary.entryType(key)`: the kind of an entry from its tokens,

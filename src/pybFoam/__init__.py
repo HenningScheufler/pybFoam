@@ -159,6 +159,7 @@ from pybFoam.pybFoam_core import (
     wallDist,
     wordList,
     write,
+    write_precision,
 )
 
 from . import fvc, fvm, meshing, multiphase, runTimeTables, sampling_bindings, thermo, turbulence
@@ -320,6 +321,7 @@ __all__ = [
     "sum",
     "wallDist",
     "write",
+    "write_precision",
     # Math operations
     "T",
     "dev2",
