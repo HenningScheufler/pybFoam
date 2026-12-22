@@ -1,4 +1,4 @@
-"""Lifetime of the argList a Time is built from."""
+"""Time, the lifetime of its argList, and selectTimes."""
 
 import gc
 import subprocess
@@ -8,7 +8,7 @@ from typing import List
 
 import pytest
 
-from pybFoam import Time, argList
+from pybFoam import Time, argList, selectTimes
 
 CONTROL_DICT = """FoamFile { version 2.0; format ascii; class dictionary; object controlDict; }
 application none; startFrom startTime; startTime 0; stopAt endTime; endTime 1;
@@ -71,3 +71,31 @@ def test_time_removes_its_watches_from_the_handler_that_added_them(case: Path) -
     removed = [line for line in deletion.splitlines() if "removing watch" in line]
     assert removed, output
     assert all("controlDict" in line for line in removed), output
+
+
+@pytest.mark.parametrize(
+    ("options", "expected"),
+    [
+        ([], ["0", "1", "2"]),
+        (["-latestTime"], ["2"]),
+        (["-time", "1:2"], ["1", "2"]),
+        (["-noZero"], ["1", "2"]),
+    ],
+)
+def test_select_times_follows_the_options(
+    case: Path, options: List[str], expected: List[str]
+) -> None:
+    for name in ("0", "1", "2"):
+        (case / name).mkdir()
+    args = argList(["app", "-case", str(case), *options])
+    time = Time(args)
+
+    assert [str(instant) for instant in selectTimes(time, args)] == expected
+    assert time.timeName() == expected[0]
+
+
+def test_select_times_rejects_a_list_of_strings(case: Path) -> None:
+    """A list would need a second argList, which breaks the running Time."""
+    time = Time(argList(["app", "-case", str(case)]))
+    with pytest.raises(TypeError):
+        selectTimes(time, ["app"])  # type: ignore[arg-type]

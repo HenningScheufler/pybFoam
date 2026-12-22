@@ -6,6 +6,11 @@
   temporary `argList` was destroyed right after the constructor, which finalized
   MPI in a `-parallel` run (the next reduction aborted) and deleted the file
   handler with the file watches of `runTimeModifiable`
+* breaking: `selectTimes(time, args)` takes the `argList` instead of a list of
+  strings, from which it built a second `argList` with the same side effects.
+  Pass the one `time` was built from
+* `argList` accepts the time options `-time`, `-latestTime`, `-constant` and
+  `-noZero`, which `selectTimes` follows; they exited the process as invalid
 
 ## [0.8.1]
 

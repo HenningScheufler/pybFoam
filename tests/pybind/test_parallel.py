@@ -47,6 +47,17 @@ del time
 print("WORKER_OK", flush=True)
 """
 
+SELECT_TIMES_WORKER = """
+import numpy as np
+from pybFoam import Time, argList, parallel, selectTimes
+
+args = argList(["parallel_worker", "-parallel", "-latestTime"])
+time = Time(args)
+assert len(selectTimes(time, args)) == 1
+assert parallel.sum(np.array([1.0])) == 2.0
+print("WORKER_OK", flush=True)
+"""
+
 
 def test_sum_accepts_arrays_lists_and_fields() -> None:
     assert parallel.sum(np.array([1.0, 2.0])) == 3.0
@@ -129,3 +140,8 @@ def test_reductions_across_two_processes(tmp_path: Path) -> None:
 @pytest.mark.skipif(shutil.which("mpirun") is None, reason="mpirun not available")
 def test_time_from_temporary_arglist_keeps_mpi_running(tmp_path: Path) -> None:
     run_on_two_processes(tmp_path, TIME_WORKER)
+
+
+@pytest.mark.skipif(shutil.which("mpirun") is None, reason="mpirun not available")
+def test_select_times_keeps_mpi_running(tmp_path: Path) -> None:
+    run_on_two_processes(tmp_path, SELECT_TIMES_WORKER)
