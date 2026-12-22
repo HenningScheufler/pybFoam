@@ -74,7 +74,10 @@ void bindTime(nanobind::module_ &m)
 
     nb::class_<Foam::Time>(m, "Time")
         .def("__init__", &Foam::createTime)
-        .def("__init__", &Foam::createTimeArgs)
+        // keep_alive<1,2>: Time stores no reference to the argList, but
+        // ~argList finalizes MPI and deletes the file handler that holds
+        // Time's file watches, so the argList must be destroyed after Time.
+        .def("__init__", &Foam::createTimeArgs, nb::keep_alive<1, 2>())
         .def("setTime", [](
                             Foam::Time &self,
                             const Foam::instant &inst,

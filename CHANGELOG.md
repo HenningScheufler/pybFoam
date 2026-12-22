@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.2] - unreleased
+
+* fix `Time(argList([...]))`: the `Time` now keeps its `argList` alive. A
+  temporary `argList` was destroyed right after the constructor, which finalized
+  MPI in a `-parallel` run (the next reduction aborted) and deleted the file
+  handler with the file watches of `runTimeModifiable`
+
 ## [0.8.1]
 
 * add `write_precision(digits)`, a context manager that sets the digits OpenFOAM

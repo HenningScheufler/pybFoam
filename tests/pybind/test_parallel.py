@@ -36,6 +36,17 @@ assert parallel.max(local) == 7.0
 print("WORKER_OK", flush=True)
 """
 
+# The argList is a temporary: MPI must stay up for as long as the Time is used
+TIME_WORKER = """
+import numpy as np
+from pybFoam import Time, argList, parallel
+
+time = Time(argList(["parallel_worker", "-parallel"]))
+assert parallel.sum(np.array([1.0])) == 2.0
+del time
+print("WORKER_OK", flush=True)
+"""
+
 
 def test_sum_accepts_arrays_lists_and_fields() -> None:
     assert parallel.sum(np.array([1.0, 2.0])) == 3.0
@@ -78,8 +89,7 @@ def test_non_1d_input_raises() -> None:
         parallel.sum(np.zeros((2, 3)))
 
 
-@pytest.mark.skipif(shutil.which("mpirun") is None, reason="mpirun not available")
-def test_reductions_across_two_processes(tmp_path: Path) -> None:
+def run_on_two_processes(tmp_path: Path, script: str) -> None:
     system = tmp_path / "system"
     system.mkdir()
     header = "FoamFile { version 2.0; format ascii; class dictionary; object %s; }\n"
@@ -95,7 +105,7 @@ def test_reductions_across_two_processes(tmp_path: Path) -> None:
         (tmp_path / processor / "0").mkdir(parents=True)
 
     worker = tmp_path / "worker.py"
-    worker.write_text(WORKER)
+    worker.write_text(script)
 
     env = {**os.environ, "OMPI_MCA_rmaps_base_oversubscribe": "1"}
     result = subprocess.run(
@@ -109,3 +119,13 @@ def test_reductions_across_two_processes(tmp_path: Path) -> None:
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.count("WORKER_OK") == 2, result.stdout + result.stderr
+
+
+@pytest.mark.skipif(shutil.which("mpirun") is None, reason="mpirun not available")
+def test_reductions_across_two_processes(tmp_path: Path) -> None:
+    run_on_two_processes(tmp_path, WORKER)
+
+
+@pytest.mark.skipif(shutil.which("mpirun") is None, reason="mpirun not available")
+def test_time_from_temporary_arglist_keeps_mpi_running(tmp_path: Path) -> None:
+    run_on_two_processes(tmp_path, TIME_WORKER)
