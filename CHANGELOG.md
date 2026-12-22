@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.8.2] - unreleased
+## [0.8.3]
 
 * fix `Time(argList([...]))`: the `Time` now keeps its `argList` alive. A
   temporary `argList` was destroyed right after the constructor, which finalized
