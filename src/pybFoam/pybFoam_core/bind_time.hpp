@@ -44,12 +44,6 @@ Author
 
 namespace Foam
 {
-    // Time-related utility functions
-    Foam::instantList selectTimes(
-        Time& runTime,
-        const std::vector<std::string>& args
-    );
-
     void createTime(Time* self, const std::string& rootPath, const std::string& caseName);
 
     void createTimeArgs(Time* self, const argList& args);

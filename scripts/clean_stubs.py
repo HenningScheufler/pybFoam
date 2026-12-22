@@ -15,8 +15,6 @@ TYPE_REPLACEMENTS = {
     # ===================================================================
     # std:: C++ types that leak through nanobind stubgen
     # ===================================================================
-    # std::vector<double, ...> -> Sequence[float]
-    r'"std::vector<double,\s*std::allocator<double>\s*>"': "Sequence[float]",
     # std::tuple<int, double> -> tuple[int, float]
     r'"std::tuple<int,\s*double>"': "tuple[int, float]",
     # std::tuple<double, double> -> tuple[float, float]
@@ -226,6 +224,30 @@ def ignore_operator_overrides(content: str) -> str:
     return "\n".join(lines)
 
 
+_LAPLACIAN = re.compile(r"@overload\ndef laplacian\((.*?), \*, (.*?)\) -> (\S+): \.\.\.\n\n")
+_FIELD_TYPE = re.compile(r"(pybFoam\.pybFoam_core\.)(?:tmp_)?(\w+)")
+
+
+def merge_laplacian_overloads(content: str) -> str:
+    """Merge the X and tmp_X overloads of fvc.laplacian into X | tmp_X.
+
+    The binding registers every mix of a field and its tmp separately. That
+    makes 56 overloads, more than mypy checks for overlap (performance-limit
+    error since mypy 2.5). The mixes return the same type, so 16 are enough.
+    """
+    seen: set[tuple[str, str, str]] = set()
+
+    def merge(match: re.Match[str]) -> str:
+        fields = _FIELD_TYPE.sub(r"\1\2 | \1tmp_\2", match.group(1))
+        signature = (fields, match.group(2), match.group(3))
+        if signature in seen:
+            return ""
+        seen.add(signature)
+        return f"@overload\ndef laplacian({fields}, *, {signature[1]}) -> {signature[2]}: ...\n\n"
+
+    return _LAPLACIAN.sub(merge, content)
+
+
 def curate_stubs(content: str) -> str:
     for pattern, replacement in CURATED_SIGNATURES:
         content = re.sub(pattern, replacement, content)
@@ -339,6 +361,8 @@ def main():
 
         # Typing stubgen cannot derive: generics, literals, operator overrides
         content = curate_stubs(content)
+        if stub_file.name == "fvc.pyi":
+            content = merge_laplacian_overloads(content)
 
         # Ensure 'import typing' is present if typing.Any was introduced
         if "typing.Any" in content and not re.search(r"^import typing$", content, re.MULTILINE):

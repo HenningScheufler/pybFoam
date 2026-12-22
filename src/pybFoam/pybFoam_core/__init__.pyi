@@ -193,8 +193,6 @@ class DictionaryGetProxy:
 class DictionaryGetOrDefaultProxy:
     def __getitem__(self, arg: type[_T], /) -> _GetOrDefault[_T]: ...
 
-def selectTimes(arg0: Time, arg1: Sequence[str], /) -> instantList: ...
-
 class argList:
     def __init__(self, arg: Sequence[str], /) -> None: ...
 
@@ -244,6 +242,11 @@ class Time:
     def printExecutionTime(self) -> None: ...
 
     def timeName(self) -> Word: ...
+
+def selectTimes(runTime: Time, args: argList) -> instantList:
+    """
+    The case's times selected by the options -time, -latestTime, -constant and -noZero of args, all without one. Sets runTime to the first of them.
+    """
 
 class fileName:
     @overload
@@ -509,9 +512,6 @@ class vector:
     def __init__(self, arg: vector, /) -> None: ...
 
     @overload
-    def __init__(self, arg: Sequence[float], /) -> None: ...
-
-    @overload
     def __init__(self, arg: tuple[typing.Any, ...], /) -> None: ...
 
     @overload
@@ -551,9 +551,6 @@ class tensor:
     def __init__(self, arg: tensor, /) -> None: ...
 
     @overload
-    def __init__(self, arg: Sequence[float], /) -> None: ...
-
-    @overload
     def __init__(self, arg: tuple[typing.Any, ...], /) -> None: ...
 
     @overload
@@ -588,9 +585,6 @@ class tensor:
 class symmTensor:
     @overload
     def __init__(self, arg: symmTensor, /) -> None: ...
-
-    @overload
-    def __init__(self, arg: Sequence[float], /) -> None: ...
 
     @overload
     def __init__(self, arg: tuple[typing.Any, ...], /) -> None: ...

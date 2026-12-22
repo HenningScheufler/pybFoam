@@ -22,21 +22,6 @@ License
 namespace Foam
 {
 
-    Foam::instantList selectTimes(
-        Time &runTime,
-        const std::vector<std::string> &args)
-    {
-        int argc = args.size();
-        char **argv = new char *[argc];
-        for (int i = 0; i < argc; i++)
-        {
-            argv[i] = new char[args[i].size() + 1];
-            strcpy(argv[i], args[i].c_str());
-        }
-        Foam::argList list_arg(argc, argv);
-        return Foam::timeSelector::select0(runTime, list_arg);
-    }
-
     void createTime(Time* self, const std::string& rootPath, const std::string& caseName)
     {
         new (self) Time(Time::controlDictName, rootPath, caseName);
@@ -66,7 +51,9 @@ void bindTime(nanobind::module_ &m)
     using namespace Foam;
     namespace nb = nanobind;
 
-    m.def("selectTimes", &Foam::selectTimes);
+    // Register -time, -latestTime, ... before any argList is parsed;
+    // argList rejects options it does not know.
+    timeSelector::addOptions();
 
     nb::class_<Foam::argList>(m, "argList")
         .def("__init__", &Foam::makeArgList)
@@ -74,7 +61,10 @@ void bindTime(nanobind::module_ &m)
 
     nb::class_<Foam::Time>(m, "Time")
         .def("__init__", &Foam::createTime)
-        .def("__init__", &Foam::createTimeArgs)
+        // keep_alive<1,2>: Time stores no reference to the argList, but
+        // ~argList finalizes MPI and deletes the file handler that holds
+        // Time's file watches, so the argList must be destroyed after Time.
+        .def("__init__", &Foam::createTimeArgs, nb::keep_alive<1, 2>())
         .def("setTime", [](
                             Foam::Time &self,
                             const Foam::instant &inst,
@@ -113,4 +103,13 @@ void bindTime(nanobind::module_ &m)
             )
         .def("timeName", [](Foam::Time &self)
              { return self.timeName(); }, nb::rv_policy::reference);
+
+    // Takes the caller's argList: a temporary one would replace the file
+    // handler and, when destroyed, finalize MPI while runTime is in use.
+    m.def("selectTimes", [](Time &runTime, const argList &args)
+          { return timeSelector::select0(runTime, args); },
+          nb::arg("runTime"), nb::arg("args"),
+          "The case's times selected by the options -time, -latestTime, "
+          "-constant and -noZero of args, all without one. Sets runTime to the "
+          "first of them.");
 }

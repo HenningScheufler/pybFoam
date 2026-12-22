@@ -167,7 +167,7 @@ from pybFoam import selectTimes, volVectorField
 
 profiles: list[tuple[float, np.ndarray]] = []
 
-for idx, inst in enumerate(selectTimes(solver.time, ["postProcess"])):
+for idx, inst in enumerate(selectTimes(solver.time, solver.args)):
     t = float(str(inst))
     if t == 0.0:
         continue

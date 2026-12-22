@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.8.3]
+
+* fix `Time(argList([...]))`: the `Time` now keeps its `argList` alive. A
+  temporary `argList` was destroyed right after the constructor, which finalized
+  MPI in a `-parallel` run (the next reduction aborted) and deleted the file
+  handler with the file watches of `runTimeModifiable`
+* breaking: `selectTimes(time, args)` takes the `argList` instead of a list of
+  strings, from which it built a second `argList` with the same side effects.
+  Pass the one `time` was built from
+* `argList` accepts the time options `-time`, `-latestTime`, `-constant` and
+  `-noZero`, which `selectTimes` follows; they exited the process as invalid
+* stubs: `vector`, `tensor` and `symmTensor` no longer claim to accept a
+  `Sequence[float]`, which always raised `TypeError`; pass a tuple
+* stubs: `fvc.laplacian` has 16 overloads instead of 56, with `X | tmp_X`
+  arguments; mypy 2.5 reported the 56 as too many to check
+
 ## [0.8.1]
 
 * add `write_precision(digits)`, a context manager that sets the digits OpenFOAM

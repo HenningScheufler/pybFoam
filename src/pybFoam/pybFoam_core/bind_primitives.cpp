@@ -67,13 +67,6 @@ nb::class_<Type> declare_vectorspace(nb::module_ &m, std::string className) {
         .def("__init__", [](Type* self, const Type& other) {
             new (self) Type(other);
         })
-        .def("__init__", [](Type* self, const std::vector<Foam::scalar>& v) {
-            new (self) Type(Zero);
-            for(int i = 0; i < pTraits<Type>::nComponents; ++i)
-            {
-                (*self)[i] = v[i];
-            }
-        })
         .def("__init__", [](Type* self, nb::tuple t) {
             if ((int)t.size() != pTraits<Type>::nComponents)
                 throw std::runtime_error(

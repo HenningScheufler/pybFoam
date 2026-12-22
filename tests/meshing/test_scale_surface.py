@@ -1,6 +1,7 @@
 """scale_surface: surfaceTransformPoints -scale."""
 
 import re
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -9,26 +10,7 @@ import pytest
 from pybFoam import meshing
 
 # Two solids; snappyHexMeshDict refers to them by name.
-STL = """\
-solid top
-  facet normal 0 0 1
-    outer loop
-      vertex 0 0 10
-      vertex 20 0 10
-      vertex 0 30 10
-    endloop
-  endfacet
-endsolid top
-solid bottom
-  facet normal 0 0 -1
-    outer loop
-      vertex 0 0 0
-      vertex 0 30 0
-      vertex 20 0 0
-    endloop
-  endfacet
-endsolid bottom
-"""
+STL = Path(__file__).parent / "surfaces" / "two_solids.stl"
 
 
 def vertices(stl: Path) -> np.ndarray:
@@ -45,7 +27,7 @@ def solid_names(stl: Path) -> list[str]:
 def stl(tmp_path: Path) -> Path:
     path = tmp_path / "geometry" / "part.stl"
     path.parent.mkdir()
-    path.write_text(STL)
+    shutil.copy(STL, path)
     return path
 
 

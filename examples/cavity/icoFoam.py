@@ -100,6 +100,10 @@ class IcoFoam:
         return p, U, phi, nu
 
     @property
+    def args(self) -> argList:
+        return self._args
+
+    @property
     def case(self) -> Path:
         return self._case
 
