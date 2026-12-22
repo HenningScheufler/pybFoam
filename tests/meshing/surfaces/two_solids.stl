@@ -1,0 +1,18 @@
+solid top
+  facet normal 0 0 1
+    outer loop
+      vertex 0 0 10
+      vertex 20 0 10
+      vertex 0 30 10
+    endloop
+  endfacet
+endsolid top
+solid bottom
+  facet normal 0 0 -1
+    outer loop
+      vertex 0 0 0
+      vertex 0 30 0
+      vertex 20 0 0
+    endloop
+  endfacet
+endsolid bottom
