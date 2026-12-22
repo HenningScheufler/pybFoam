@@ -13,6 +13,8 @@
   `-noZero`, which `selectTimes` follows; they exited the process as invalid
 * stubs: `vector`, `tensor` and `symmTensor` no longer claim to accept a
   `Sequence[float]`, which always raised `TypeError`; pass a tuple
+* stubs: `fvc.laplacian` has 16 overloads instead of 56, with `X | tmp_X`
+  arguments; mypy 2.5 reported the 56 as too many to check
 
 ## [0.8.1]
 
