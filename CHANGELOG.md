@@ -11,6 +11,8 @@
   Pass the one `time` was built from
 * `argList` accepts the time options `-time`, `-latestTime`, `-constant` and
   `-noZero`, which `selectTimes` follows; they exited the process as invalid
+* stubs: `vector`, `tensor` and `symmTensor` no longer claim to accept a
+  `Sequence[float]`, which always raised `TypeError`; pass a tuple
 
 ## [0.8.1]
 

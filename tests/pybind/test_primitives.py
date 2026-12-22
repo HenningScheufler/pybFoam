@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from pybFoam import (
     GREAT,
@@ -22,6 +23,14 @@ def test_mag() -> None:
 def test_word() -> None:
     w = Word("test")
     assert w == "test"
+
+
+def test_vector_from_components_is_a_tuple_not_a_list() -> None:
+    assert vector((1.0, 2.0, 3.0)) == vector(1, 2, 3)
+    with pytest.raises(TypeError) as error:
+        vector([1.0, 2.0, 3.0])  # type: ignore[call-overload]
+    # the signatures in the message are those the stubs are generated from
+    assert "std::" not in str(error.value)
 
 
 def test_vector() -> None:

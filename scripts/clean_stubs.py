@@ -15,8 +15,6 @@ TYPE_REPLACEMENTS = {
     # ===================================================================
     # std:: C++ types that leak through nanobind stubgen
     # ===================================================================
-    # std::vector<double, ...> -> Sequence[float]
-    r'"std::vector<double,\s*std::allocator<double>\s*>"': "Sequence[float]",
     # std::tuple<int, double> -> tuple[int, float]
     r'"std::tuple<int,\s*double>"': "tuple[int, float]",
     # std::tuple<double, double> -> tuple[float, float]

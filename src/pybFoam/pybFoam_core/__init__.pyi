@@ -512,9 +512,6 @@ class vector:
     def __init__(self, arg: vector, /) -> None: ...
 
     @overload
-    def __init__(self, arg: Sequence[float], /) -> None: ...
-
-    @overload
     def __init__(self, arg: tuple[typing.Any, ...], /) -> None: ...
 
     @overload
@@ -554,9 +551,6 @@ class tensor:
     def __init__(self, arg: tensor, /) -> None: ...
 
     @overload
-    def __init__(self, arg: Sequence[float], /) -> None: ...
-
-    @overload
     def __init__(self, arg: tuple[typing.Any, ...], /) -> None: ...
 
     @overload
@@ -591,9 +585,6 @@ class tensor:
 class symmTensor:
     @overload
     def __init__(self, arg: symmTensor, /) -> None: ...
-
-    @overload
-    def __init__(self, arg: Sequence[float], /) -> None: ...
 
     @overload
     def __init__(self, arg: tuple[typing.Any, ...], /) -> None: ...
